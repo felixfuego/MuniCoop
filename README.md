@@ -1,36 +1,86 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MuniCoop
 
-## Getting Started
+Sistema de gestión para una cooperativa de ahorro y crédito: backoffice para personal interno y portal de autoservicio para socios.
 
-First, run the development server:
+## Stack
+
+- [Next.js 16](https://nextjs.org) (App Router) + React 19 + TypeScript
+- PostgreSQL + [Prisma ORM](https://www.prisma.io) 7
+- [NextAuth.js](https://authjs.dev) v5 (JWT, dos providers de credenciales: staff y socio)
+- Tailwind CSS v4 + shadcn/ui
+- Vitest (unit) + Playwright (e2e)
+
+> Nota: este proyecto usa Next.js 16, que trae cambios de convención respecto a versiones anteriores (por ejemplo, `middleware.ts` fue renombrado a `proxy.ts`). Ver `AGENTS.md` y `node_modules/next/dist/docs/` antes de hacer cambios que dependan de convenciones de versiones previas.
+
+## Requisitos
+
+- Node.js 20+
+- Docker (para levantar PostgreSQL localmente) o una instancia de PostgreSQL propia
+
+## Configuración
+
+Copiá `.env.example` a `.env` y completá las variables:
+
+| Variable | Descripción |
+|---|---|
+| `DATABASE_URL` | Cadena de conexión a PostgreSQL. Con el `docker-compose.yml` incluido: `postgres://municoop:municoop@localhost:5432/municoop` |
+| `AUTH_SECRET` | Secreto de NextAuth. Generar con `npx auth secret` |
+| `JOB_SECRET` | Secreto para proteger el endpoint `api/jobs/acumular-interes`. Generar con `openssl rand -hex 24` |
+
+## Base de datos
+
+Levantar PostgreSQL local:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+docker compose up -d
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Aplicar migraciones:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npx prisma migrate dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Sembrar datos de prueba:
 
-## Learn More
+```bash
+npx tsx prisma/seed.ts
+```
 
-To learn more about Next.js, take a look at the following resources:
+El seed crea usuarios de **backoffice** (solo para desarrollo), todos con contraseña `Cambiar123!`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Correo | Rol |
+|---|---|
+| admin@municoop.hn | ADMIN |
+| cajero@municoop.hn | CAJERO |
+| analista@municoop.hn | ANALISTA_CREDITO |
+| aprobador@municoop.hn | APROBADOR |
+| gerente@municoop.hn | GERENCIA |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+No hay usuario de portal de socios por defecto: se activa desde el backoffice (entrar como admin → abrir un socio → pestaña "Datos" → "Acceso al portal de socios").
 
-## Deploy on Vercel
+## Desarrollo
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm install
+npm run dev
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Acceso de personal: `http://localhost:3000/login`
+- Portal de socios: `http://localhost:3000/portal-login`
+
+## Tests
+
+```bash
+npm run test       # unit tests (vitest)
+npx playwright test # e2e (requiere la app corriendo)
+```
+
+## Build de producción
+
+```bash
+npm run build
+npm run start
+```
+
+Para aplicar migraciones en producción usar `npx prisma migrate deploy` (no `migrate dev`).
