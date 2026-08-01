@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import { registrarAuditoria } from "@/server/services/audit.service";
 
 export async function registrarMovimientoAhorro(args: {
   cuentaAhorroId: string;
@@ -26,7 +27,7 @@ export async function registrarMovimientoAhorro(args: {
       data: { saldo: saldoResultante },
     });
 
-    return tx.movimientoAhorro.create({
+    const movimiento = await tx.movimientoAhorro.create({
       data: {
         cuentaAhorroId: cuenta.id,
         tipo: args.tipo,
@@ -36,6 +37,16 @@ export async function registrarMovimientoAhorro(args: {
         registradoPorId: args.registradoPorId,
       },
     });
+
+    await registrarAuditoria(tx, {
+      usuarioId: args.registradoPorId,
+      accion: `${args.tipo}_AHORRO`,
+      entidad: "CuentaAhorro",
+      entidadId: cuenta.id,
+      detalle: { monto: monto.toString(), saldoResultante: saldoResultante.toString() },
+    });
+
+    return movimiento;
   });
 }
 

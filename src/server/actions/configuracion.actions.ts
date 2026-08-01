@@ -18,7 +18,7 @@ export async function actualizarConfiguracionAction(
   _prevState: ConfiguracionFormState,
   formData: FormData,
 ): Promise<ConfiguracionFormState> {
-  await requireStaff(["ADMIN"]);
+  const usuario = await requireStaff(["ADMIN"]);
 
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
@@ -38,7 +38,7 @@ export async function actualizarConfiguracionAction(
     logo = { contenido: new Uint8Array(await archivo.arrayBuffer()), mimeType: archivo.type };
   }
 
-  await actualizarConfiguracion({ nombreApp: parsed.data.nombreApp, logo });
+  await actualizarConfiguracion({ nombreApp: parsed.data.nombreApp, logo }, usuario.id);
 
   revalidatePath("/", "layout");
   return { success: "Configuración actualizada." };

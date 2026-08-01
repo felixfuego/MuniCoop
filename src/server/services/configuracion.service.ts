@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { registrarAuditoria } from "@/server/services/audit.service";
 
 const ID_SINGLETON = "singleton";
 
@@ -39,11 +40,14 @@ export async function obtenerLogo() {
   });
 }
 
-export async function actualizarConfiguracion(input: {
-  nombreApp: string;
-  logo?: { contenido: Uint8Array<ArrayBuffer>; mimeType: string } | null;
-}) {
-  return db.configuracionApp.upsert({
+export async function actualizarConfiguracion(
+  input: {
+    nombreApp: string;
+    logo?: { contenido: Uint8Array<ArrayBuffer>; mimeType: string } | null;
+  },
+  actualizadoPorId: string,
+) {
+  const configuracion = await db.configuracionApp.upsert({
     where: { id: ID_SINGLETON },
     update: {
       nombreApp: input.nombreApp,
@@ -60,4 +64,14 @@ export async function actualizarConfiguracion(input: {
     },
     select: { nombreApp: true, logoMimeType: true, actualizadoEn: true },
   });
+
+  await registrarAuditoria(db, {
+    usuarioId: actualizadoPorId,
+    accion: "ACTUALIZAR_CONFIGURACION_APP",
+    entidad: "ConfiguracionApp",
+    entidadId: ID_SINGLETON,
+    detalle: { nombreApp: input.nombreApp, logoActualizado: Boolean(input.logo) },
+  });
+
+  return configuracion;
 }
