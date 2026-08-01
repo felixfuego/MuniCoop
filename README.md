@@ -73,7 +73,13 @@ npm run dev
 
 ```bash
 npm run test       # unit tests (vitest)
-npx playwright test # e2e (requiere la app corriendo)
+npm run test:e2e   # e2e (playwright)
+```
+
+Los tests e2e levantan la app automáticamente (`npm run dev`, ver `playwright.config.ts`) pero necesitan una base de datos con las migraciones y el seed aplicados (ver sección "Base de datos" arriba) — el login exitoso de backoffice usa el usuario ADMIN sembrado. Si es la primera vez que corrés Playwright en esta máquina, instalá los navegadores con:
+
+```bash
+npx playwright install --with-deps chromium
 ```
 
 ## Build de producción
