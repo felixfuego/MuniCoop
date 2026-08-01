@@ -1,0 +1,47 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { MovimientoForm } from "@/components/forms/movimiento-form";
+import { MovimientosTable } from "@/components/tables/movimientos-table";
+import { registrarMovimientoAportacionAction } from "@/server/actions/ahorros.actions";
+import { obtenerCuentaAportacionConMovimientos } from "@/server/services/cuentaAportacion.service";
+import { formatearLempiras } from "@/lib/utils";
+
+export default async function CuentaAportacionPage({
+  params,
+}: {
+  params: Promise<{ cuentaId: string }>;
+}) {
+  const { cuentaId } = await params;
+  const cuenta = await obtenerCuentaAportacionConMovimientos(cuentaId);
+
+  if (!cuenta) {
+    notFound();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href={`/backoffice/socios/${cuenta.socio.id}`}
+          className="text-sm text-muted-foreground hover:underline"
+        >
+          ← {cuenta.socio.nombres} {cuenta.socio.apellidos} ({cuenta.socio.numeroSocio})
+        </Link>
+        <h1 className="text-2xl font-semibold">Cuenta de aportación {cuenta.numeroCuenta}</h1>
+        <p className="text-3xl font-semibold tabular-nums">{formatearLempiras(cuenta.saldo)}</p>
+        <p className="text-sm text-muted-foreground">
+          Las aportaciones son capital social obligatorio; los retiros normalmente solo proceden
+          al retiro del socio de la cooperativa.
+        </p>
+      </div>
+
+      <MovimientoForm
+        action={registrarMovimientoAportacionAction}
+        cuentaId={cuenta.id}
+        socioId={cuenta.socio.id}
+      />
+
+      <MovimientosTable movimientos={cuenta.movimientos} />
+    </div>
+  );
+}

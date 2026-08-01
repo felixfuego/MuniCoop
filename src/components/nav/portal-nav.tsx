@@ -1,0 +1,33 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Banknote, LayoutDashboard, PiggyBank, UserRound } from "lucide-react";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+
+const NAV_ITEMS = [
+  { href: "/portal", label: "Resumen", icon: LayoutDashboard },
+  { href: "/portal/ahorros", label: "Ahorros", icon: PiggyBank },
+  { href: "/portal/prestamos", label: "Préstamos", icon: Banknote },
+  { href: "/portal/perfil", label: "Perfil", icon: UserRound },
+];
+
+export function PortalNav() {
+  const pathname = usePathname();
+
+  return (
+    <SidebarMenu>
+      {NAV_ITEMS.map((item) => {
+        const activo = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <SidebarMenuItem key={item.href}>
+            <SidebarMenuButton render={<Link href={item.href} />} isActive={activo}>
+              <item.icon />
+              <span>{item.label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
+    </SidebarMenu>
+  );
+}

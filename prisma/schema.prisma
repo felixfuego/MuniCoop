@@ -1,0 +1,459 @@
+// Prisma schema — MuniCoop
+// https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Personal (back-office)
+// ---------------------------------------------------------------------------
+
+enum Rol {
+  ADMIN
+  CAJERO
+  ANALISTA_CREDITO
+  APROBADOR
+  GERENCIA
+}
+
+model Usuario {
+  id                 String   @id @default(cuid())
+  nombre             String
+  apellido           String
+  email              String   @unique
+  passwordHash       String
+  rol                Rol
+  /// Nivel de aprobación de préstamos más alto que puede otorgar este usuario (null = no aprueba préstamos)
+  nivelAprobacionMax Int?
+  activo             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  socioesRegistrados         Socio[]                @relation("SocioRegistradoPor")
+  documentosSubidos          Documento[]
+  movimientosAhorro          MovimientoAhorro[]
+  movimientosAportacion      MovimientoAportacion[]
+  prestamosSolicitados       Prestamo[]             @relation("PrestamoSolicitadoPor")
+  prestamosAprobados         Prestamo[]             @relation("PrestamoAprobadoPor")
+  prestamosDesembolsados     Prestamo[]             @relation("PrestamoDesembolsadoPor")
+  aprobacionesPrestamo       AprobacionPrestamo[]
+  pagosRegistrados           Pago[]
+  abonosRegistrados          AbonoCapital[]
+  refinanciamientosAprobados Refinanciamiento[]
+  auditLogs                  AuditLog[]
+
+  @@map("usuarios")
+}
+
+// ---------------------------------------------------------------------------
+// Socios (miembros de la cooperativa)
+// ---------------------------------------------------------------------------
+
+enum EstadoSocio {
+  ACTIVO
+  INACTIVO
+  SUSPENDIDO
+}
+
+model Socio {
+  id                  String      @id @default(cuid())
+  numeroSocio         String      @unique
+  nombres             String
+  apellidos           String
+  /// Formato canónico 0000-0000-00000
+  dni                 String      @unique
+  rtn                 String?     @unique
+  pasaporte           String?
+  telefonoCodigoPais  String      @default("504")
+  telefonoNumero      String
+  emailPortal         String?     @unique
+  passwordHash        String?
+  debeCambiarPassword Boolean     @default(false)
+  estado              EstadoSocio @default(ACTIVO)
+  fechaIngreso        DateTime    @default(now())
+  registradoPorId     String?
+  registradoPor       Usuario?    @relation("SocioRegistradoPor", fields: [registradoPorId], references: [id])
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  direccion             Direccion?
+  referenciasPersonales ReferenciaPersonal[]
+  documentos            Documento[]
+  cuentaAhorro          CuentaAhorro?
+  cuentaAportacion      CuentaAportacion?
+  prestamos             Prestamo[]
+
+  @@map("socios")
+}
+
+model Direccion {
+  id             String   @id @default(cuid())
+  socioId        String   @unique
+  socio          Socio    @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  barrioColonia  String
+  ciudad         String
+  departamento   String
+  pais           String   @default("Honduras")
+  apartadoPostal String?
+  calle          String
+  avenida        String
+  referencias    String   @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("direcciones")
+}
+
+model ReferenciaPersonal {
+  id         String   @id @default(cuid())
+  socioId    String
+  socio      Socio    @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  nombre     String
+  telefono   String
+  parentesco String
+  createdAt  DateTime @default(now())
+
+  @@map("referencias_personales")
+}
+
+enum TipoDocumento {
+  DNI_FRENTE
+  DNI_REVERSO
+  RECIBO_LUZ
+  RTN
+  CONSTANCIA_TRABAJO
+}
+
+model Documento {
+  id            String        @id @default(cuid())
+  socioId       String
+  socio         Socio         @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  tipo          TipoDocumento
+  nombreArchivo String
+  mimeType      String
+  tamanioBytes  Int
+  contenido     Bytes
+  subidoPorId   String?
+  subidoPor     Usuario?      @relation(fields: [subidoPorId], references: [id])
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([socioId, tipo])
+  @@map("documentos")
+}
+
+// ---------------------------------------------------------------------------
+// Ahorros y aportaciones
+// ---------------------------------------------------------------------------
+
+enum TipoMovimiento {
+  DEPOSITO
+  RETIRO
+  INTERES
+}
+
+model CuentaAhorro {
+  id           String      @id @default(cuid())
+  socioId      String      @unique
+  socio        Socio       @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  numeroCuenta String      @unique
+  saldo        Decimal     @default(0) @db.Decimal(12, 2)
+  estado       EstadoSocio @default(ACTIVO)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  movimientos MovimientoAhorro[]
+
+  @@map("cuentas_ahorro")
+}
+
+model MovimientoAhorro {
+  id              String         @id @default(cuid())
+  cuentaAhorroId  String
+  cuentaAhorro    CuentaAhorro   @relation(fields: [cuentaAhorroId], references: [id], onDelete: Cascade)
+  tipo            TipoMovimiento
+  monto           Decimal        @db.Decimal(12, 2)
+  saldoResultante Decimal        @db.Decimal(12, 2)
+  descripcion     String?
+  fecha           DateTime       @default(now())
+  registradoPorId String?
+  registradoPor   Usuario?       @relation(fields: [registradoPorId], references: [id])
+  createdAt       DateTime       @default(now())
+
+  @@map("movimientos_ahorro")
+}
+
+model CuentaAportacion {
+  id           String      @id @default(cuid())
+  socioId      String      @unique
+  socio        Socio       @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  numeroCuenta String      @unique
+  saldo        Decimal     @default(0) @db.Decimal(12, 2)
+  estado       EstadoSocio @default(ACTIVO)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  movimientos MovimientoAportacion[]
+
+  @@map("cuentas_aportacion")
+}
+
+model MovimientoAportacion {
+  id                 String           @id @default(cuid())
+  cuentaAportacionId String
+  cuentaAportacion   CuentaAportacion @relation(fields: [cuentaAportacionId], references: [id], onDelete: Cascade)
+  tipo               TipoMovimiento
+  monto              Decimal          @db.Decimal(12, 2)
+  saldoResultante    Decimal          @db.Decimal(12, 2)
+  descripcion        String?
+  fecha              DateTime         @default(now())
+  registradoPorId    String?
+  registradoPor      Usuario?         @relation(fields: [registradoPorId], references: [id])
+  createdAt          DateTime         @default(now())
+
+  @@map("movimientos_aportacion")
+}
+
+enum TipoCuentaInteres {
+  AHORRO
+  APORTACION
+}
+
+model ConfiguracionInteres {
+  id           String            @id @default(cuid())
+  tipoCuenta   TipoCuentaInteres
+  tasaAnual    Decimal           @db.Decimal(6, 4)
+  vigenteDesde DateTime          @default(now())
+  vigenteHasta DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@map("configuraciones_interes")
+}
+
+// ---------------------------------------------------------------------------
+// Préstamos, aprobación multinivel y amortización
+// ---------------------------------------------------------------------------
+
+enum EstadoPrestamo {
+  SOLICITADO
+  EN_APROBACION
+  APROBADO
+  ACTIVO
+  PAGADO
+  REFINANCIADO
+  EN_MORA
+  RECHAZADO
+  CANCELADO
+}
+
+model Prestamo {
+  id                String   @id @default(cuid())
+  socioId           String
+  socio             Socio    @relation(fields: [socioId], references: [id])
+  solicitadoPorId   String
+  solicitadoPor     Usuario  @relation("PrestamoSolicitadoPor", fields: [solicitadoPorId], references: [id])
+  aprobadoPorId     String?
+  aprobadoPor       Usuario? @relation("PrestamoAprobadoPor", fields: [aprobadoPorId], references: [id])
+  desembolsadoPorId String?
+  desembolsadoPor   Usuario? @relation("PrestamoDesembolsadoPor", fields: [desembolsadoPorId], references: [id])
+
+  /// Préstamo que este registro refinanció (null si no es producto de un refinanciamiento)
+  prestamoOrigenId     String?   @unique
+  prestamoOrigen       Prestamo? @relation("Refinanciamiento", fields: [prestamoOrigenId], references: [id])
+  prestamoRefinanciado Prestamo? @relation("Refinanciamiento")
+
+  fechaSolicitud  DateTime  @default(now())
+  fechaAprobado   DateTime?
+  fechaDesembolso DateTime?
+
+  montoSolicitado                 Decimal  @db.Decimal(12, 2)
+  plazoAnios                      Int
+  mesesAPagar                     Int
+  tasaInteresMensual              Decimal  @db.Decimal(6, 4)
+  tasaInteresAnual                Decimal  @db.Decimal(6, 4)
+  porcentajeGastosAdministrativos Decimal  @default(0.02) @db.Decimal(6, 4)
+  gastosAdministrativos           Decimal? @db.Decimal(12, 2)
+  comisionDesembolso              Decimal  @db.Decimal(12, 2)
+  montoADepositar                 Decimal? @db.Decimal(12, 2)
+
+  nivelAprobacionRequerido Int @default(1)
+  nivelAprobacionActual    Int @default(1)
+
+  estado    EstadoPrestamo @default(SOLICITADO)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  cuotas                 CuotaAmortizacion[]
+  pagos                  Pago[]
+  abonosCapital          AbonoCapital[]
+  aprobaciones           AprobacionPrestamo[]
+  refinanciamientoOrigen Refinanciamiento?    @relation("RefinanciamientoOrigen")
+  refinanciamientoNuevo  Refinanciamiento?    @relation("RefinanciamientoNuevo")
+
+  @@map("prestamos")
+}
+
+model ConfiguracionNivelesAprobacion {
+  id           String    @id @default(cuid())
+  nivel        Int
+  montoMinimo  Decimal   @db.Decimal(12, 2)
+  /// null = sin tope superior
+  montoMaximo  Decimal?  @db.Decimal(12, 2)
+  rolRequerido Rol
+  vigenteDesde DateTime  @default(now())
+  vigenteHasta DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@map("configuraciones_niveles_aprobacion")
+}
+
+enum DecisionAprobacion {
+  APROBADO
+  RECHAZADO
+}
+
+model AprobacionPrestamo {
+  id         String             @id @default(cuid())
+  prestamoId String
+  prestamo   Prestamo           @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
+  nivel      Int
+  usuarioId  String
+  usuario    Usuario            @relation(fields: [usuarioId], references: [id])
+  decision   DecisionAprobacion
+  comentario String?
+  fecha      DateTime           @default(now())
+
+  @@unique([prestamoId, nivel])
+  @@map("aprobaciones_prestamo")
+}
+
+enum EstadoCuota {
+  PENDIENTE
+  PAGADA
+  VENCIDA
+}
+
+model CuotaAmortizacion {
+  id               String      @id @default(cuid())
+  prestamoId       String
+  prestamo         Prestamo    @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
+  numeroCuota      Int
+  fechaVencimiento DateTime
+  abonoCapital     Decimal     @db.Decimal(12, 2)
+  abonoInteres     Decimal     @db.Decimal(12, 2)
+  cuota            Decimal     @db.Decimal(12, 2)
+  saldoPendiente   Decimal     @db.Decimal(12, 2)
+  estado           EstadoCuota @default(PENDIENTE)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  pagos Pago[]
+
+  @@unique([prestamoId, numeroCuota])
+  @@map("cuotas_amortizacion")
+}
+
+enum TipoPago {
+  CUOTA_NORMAL
+  ABONO_CAPITAL_EXTRAORDINARIO
+  PAGO_INICIAL
+}
+
+enum MetodoPago {
+  EFECTIVO
+  TRANSFERENCIA
+  CHEQUE
+  DEDUCCION_PLANILLA
+}
+
+model Pago {
+  id                  String             @id @default(cuid())
+  prestamoId          String
+  prestamo            Prestamo           @relation(fields: [prestamoId], references: [id])
+  cuotaAmortizacionId String?
+  cuotaAmortizacion   CuotaAmortizacion? @relation(fields: [cuotaAmortizacionId], references: [id])
+  monto               Decimal            @db.Decimal(12, 2)
+  tipo                TipoPago
+  metodoPago          MetodoPago
+  fecha               DateTime           @default(now())
+  referencia          String?
+  registradoPorId     String
+  registradoPor       Usuario            @relation(fields: [registradoPorId], references: [id])
+  createdAt           DateTime           @default(now())
+
+  abonoCapital AbonoCapital?
+
+  @@map("pagos")
+}
+
+model AbonoCapital {
+  id              String   @id @default(cuid())
+  prestamoId      String
+  prestamo        Prestamo @relation(fields: [prestamoId], references: [id])
+  pagoId          String   @unique
+  pago            Pago     @relation(fields: [pagoId], references: [id])
+  monto           Decimal  @db.Decimal(12, 2)
+  saldoAntes      Decimal  @db.Decimal(12, 2)
+  saldoDespues    Decimal  @db.Decimal(12, 2)
+  mesesReducidos  Int
+  registradoPorId String
+  registradoPor   Usuario  @relation(fields: [registradoPorId], references: [id])
+  createdAt       DateTime @default(now())
+
+  @@map("abonos_capital")
+}
+
+model Refinanciamiento {
+  id                     String   @id @default(cuid())
+  prestamoOrigenId       String   @unique
+  prestamoOrigen         Prestamo @relation("RefinanciamientoOrigen", fields: [prestamoOrigenId], references: [id])
+  prestamoNuevoId        String   @unique
+  prestamoNuevo          Prestamo @relation("RefinanciamientoNuevo", fields: [prestamoNuevoId], references: [id])
+  saldoCapitalPendiente  Decimal  @db.Decimal(12, 2)
+  saldoInteresPendiente  Decimal  @db.Decimal(12, 2)
+  montoTotalRefinanciado Decimal  @db.Decimal(12, 2)
+  motivo                 String?
+  aprobadoPorId          String
+  aprobadoPor            Usuario  @relation(fields: [aprobadoPorId], references: [id])
+  createdAt              DateTime @default(now())
+
+  @@map("refinanciamientos")
+}
+
+// ---------------------------------------------------------------------------
+// Auditoría
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  usuarioId String?
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id])
+  accion    String
+  entidad   String
+  entidadId String
+  detalle   Json?
+  createdAt DateTime @default(now())
+
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Configuración de la aplicación
+// ---------------------------------------------------------------------------
+
+/// Fila única (singleton, id fijo "singleton") con el nombre y logo de la app.
+model ConfiguracionApp {
+  id            String   @id @default("singleton")
+  nombreApp     String   @default("MuniCoop")
+  logoContenido Bytes?
+  logoMimeType  String?
+  actualizadoEn DateTime @updatedAt
+
+  @@map("configuracion_app")
+}

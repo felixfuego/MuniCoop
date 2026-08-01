@@ -1,0 +1,43 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { MovimientoForm } from "@/components/forms/movimiento-form";
+import { MovimientosTable } from "@/components/tables/movimientos-table";
+import { registrarMovimientoAhorroAction } from "@/server/actions/ahorros.actions";
+import { obtenerCuentaAhorroConMovimientos } from "@/server/services/cuentaAhorro.service";
+import { formatearLempiras } from "@/lib/utils";
+
+export default async function CuentaAhorroPage({
+  params,
+}: {
+  params: Promise<{ cuentaId: string }>;
+}) {
+  const { cuentaId } = await params;
+  const cuenta = await obtenerCuentaAhorroConMovimientos(cuentaId);
+
+  if (!cuenta) {
+    notFound();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href={`/backoffice/socios/${cuenta.socio.id}`}
+          className="text-sm text-muted-foreground hover:underline"
+        >
+          ← {cuenta.socio.nombres} {cuenta.socio.apellidos} ({cuenta.socio.numeroSocio})
+        </Link>
+        <h1 className="text-2xl font-semibold">Cuenta de ahorro {cuenta.numeroCuenta}</h1>
+        <p className="text-3xl font-semibold tabular-nums">{formatearLempiras(cuenta.saldo)}</p>
+      </div>
+
+      <MovimientoForm
+        action={registrarMovimientoAhorroAction}
+        cuentaId={cuenta.id}
+        socioId={cuenta.socio.id}
+      />
+
+      <MovimientosTable movimientos={cuenta.movimientos} />
+    </div>
+  );
+}
