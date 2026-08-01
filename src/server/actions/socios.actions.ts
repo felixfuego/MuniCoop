@@ -18,6 +18,23 @@ function esErrorDeUnicidad(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
+/** Mensaje específico según qué columna violó la restricción @unique, o null si el error no es de unicidad. */
+function mensajeErrorUnicidadSocio(error: unknown): string | null {
+  if (!esErrorDeUnicidad(error)) return null;
+
+  const meta = (error as { meta?: { target?: unknown } }).meta;
+  const target = meta?.target;
+  const campos = Array.isArray(target) ? target : typeof target === "string" ? [target] : [];
+
+  if (campos.includes("dni")) return "Ya existe un socio con ese DNI.";
+  if (campos.includes("rtn")) return "Ya existe un socio con ese RTN.";
+  if (campos.includes("numeroSocio") || campos.includes("numeroCuenta")) {
+    return "Hubo un conflicto generando el número de socio o de cuenta. Intenta de nuevo.";
+  }
+
+  return "Ya existe un socio con ese DNI o RTN.";
+}
+
 export async function crearSocioAction(
   _prevState: SocioFormState,
   formData: FormData,
@@ -59,9 +76,8 @@ export async function crearSocioAction(
     );
     socioId = socio.id;
   } catch (error) {
-    if (esErrorDeUnicidad(error)) {
-      return { error: "Ya existe un socio con ese DNI o RTN." };
-    }
+    const mensaje = mensajeErrorUnicidadSocio(error);
+    if (mensaje) return { error: mensaje };
     throw error;
   }
 
@@ -137,9 +153,8 @@ export async function actualizarSocioAction(
       },
     });
   } catch (error) {
-    if (esErrorDeUnicidad(error)) {
-      return { error: "Ya existe un socio con ese DNI o RTN." };
-    }
+    const mensaje = mensajeErrorUnicidadSocio(error);
+    if (mensaje) return { error: mensaje };
     throw error;
   }
 

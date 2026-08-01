@@ -70,6 +70,8 @@ npm run dev
 - Acceso de personal: `http://localhost:3000/login`
 - Portal de socios: `http://localhost:3000/portal-login`
 
+> Usá siempre `localhost` (no una IP de LAN) para desarrollar en la misma máquina donde corre `npm run dev`. Next.js 16 bloquea por defecto las peticiones al dev server (HMR, Server Actions) que no vengan de `localhost`; si necesitás probar desde otro dispositivo en la red, agregá esa IP a `allowedDevOrigins` en `next.config.ts` — si no, los formularios fallan en silencio y la página recarga perdiendo lo que hayas escrito.
+
 ## Tests
 
 ```bash

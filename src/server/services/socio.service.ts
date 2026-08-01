@@ -30,8 +30,14 @@ export interface CrearSocioInput {
 }
 
 async function generarNumeroSocio(tx: Prisma.TransactionClient): Promise<string> {
-  const total = await tx.socio.count();
-  return String(total + 1).padStart(6, "0");
+  // Se basa en el numeroSocio más alto existente, no en un conteo: un conteo
+  // se desalinea (y colisiona con el @unique) en cuanto se borra algún socio.
+  const ultimo = await tx.socio.findFirst({
+    orderBy: { numeroSocio: "desc" },
+    select: { numeroSocio: true },
+  });
+  const siguiente = ultimo ? Number(ultimo.numeroSocio) + 1 : 1;
+  return String(siguiente).padStart(6, "0");
 }
 
 export async function crearSocio(input: CrearSocioInput, registradoPorId: string) {
