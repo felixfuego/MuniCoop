@@ -3,8 +3,10 @@ import Credentials from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/auth/password";
 
+const SESSION_MAX_AGE_SEGUNDOS = 60 * 60 * 8; // 8 horas
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  session: { strategy: "jwt" },
+  session: { strategy: "jwt", maxAge: SESSION_MAX_AGE_SEGUNDOS },
   pages: {
     signIn: "/login",
   },
