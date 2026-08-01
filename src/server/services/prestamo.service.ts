@@ -5,6 +5,14 @@ import { generarTablaAmortizacion, aplicarAbonoCapitalExtraordinario } from "@/l
 import type { CuotaCalculada } from "@/lib/amortizacion/types";
 import { puedeTransicionar } from "@/lib/prestamos/estados";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { notificarDecisionPrestamo, notificarDesembolsoPrestamo } from "@/server/services/notificaciones.service";
+
+/** Las notificaciones son de mejor esfuerzo: si el envío falla, no debe afectar la operación ya confirmada en la base de datos. */
+function notificarSinBloquear(notificar: () => Promise<void>) {
+  notificar().catch((error: unknown) => {
+    console.error("No se pudo enviar la notificación del préstamo:", error);
+  });
+}
 
 export interface CrearSolicitudPrestamoInput {
   socioId: string;
@@ -144,7 +152,7 @@ export async function registrarAprobacion(args: {
   decision: "APROBADO" | "RECHAZADO";
   comentario?: string;
 }) {
-  return db.$transaction(async (tx) => {
+  const resultado = await db.$transaction(async (tx) => {
     const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
 
     if (prestamo.estado !== "EN_APROBACION") {
@@ -211,10 +219,14 @@ export async function registrarAprobacion(args: {
       data: { nivelAprobacionActual: nivel + 1 },
     });
   });
+
+  notificarSinBloquear(() => notificarDecisionPrestamo(resultado));
+
+  return resultado;
 }
 
 export async function desembolsarPrestamo(args: { prestamoId: string; desembolsadoPorId: string }) {
-  return db.$transaction(async (tx) => {
+  const resultado = await db.$transaction(async (tx) => {
     const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
 
     if (prestamo.estado !== "APROBADO") {
@@ -260,6 +272,10 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
       },
     });
   });
+
+  notificarSinBloquear(() => notificarDesembolsoPrestamo(resultado));
+
+  return resultado;
 }
 
 export async function registrarAbonoCapitalExtraordinario(args: {

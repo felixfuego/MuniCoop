@@ -1,23 +1,12 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { coincideConSecretoDeJob } from "@/lib/jobs/verificarSecreto";
 import { acumularInteresAhorros, acumularInteresAportaciones } from "@/server/services/interes.service";
 
 export const runtime = "nodejs";
 
-function coincideConSecretoDeJob(secretRecibido: string): boolean {
-  const esperado = process.env.JOB_SECRET;
-  if (!esperado) return false;
-
-  const bufferRecibido = Buffer.from(secretRecibido);
-  const bufferEsperado = Buffer.from(esperado);
-  if (bufferRecibido.length !== bufferEsperado.length) return false;
-
-  return timingSafeEqual(bufferRecibido, bufferEsperado);
-}
-
 export async function POST(request: Request) {
   const secret = request.headers.get("x-job-secret");
-  if (!secret || !coincideConSecretoDeJob(secret)) {
+  if (!secret || !coincideConSecretoDeJob(secret, process.env.JOB_SECRET)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 

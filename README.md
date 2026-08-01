@@ -25,7 +25,8 @@ Copiá `.env.example` a `.env` y completá las variables:
 |---|---|
 | `DATABASE_URL` | Cadena de conexión a PostgreSQL. Con el `docker-compose.yml` incluido: `postgres://municoop:municoop@localhost:5432/municoop` |
 | `AUTH_SECRET` | Secreto de NextAuth. Generar con `npx auth secret` |
-| `JOB_SECRET` | Secreto para proteger el endpoint `api/jobs/acumular-interes`. Generar con `openssl rand -hex 24` |
+| `JOB_SECRET` | Secreto para proteger los endpoints `api/jobs/*`. Generar con `openssl rand -hex 24` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor SMTP para notificar a socios por email (préstamo aprobado/rechazado/desembolsado, cuota próxima a vencer). Si no se configuran, el envío falla en silencio y solo queda un error en el log — no bloquea la operación de negocio |
 
 ## Base de datos
 
@@ -80,6 +81,19 @@ Los tests e2e levantan la app automáticamente (`npm run dev`, ver `playwright.c
 
 ```bash
 npx playwright install --with-deps chromium
+```
+
+## Jobs programados
+
+Dos endpoints protegidos por `JOB_SECRET` (header `x-job-secret`), pensados para dispararse por cron externo (ej. GitHub Actions scheduled workflow, cron del proveedor de hosting):
+
+| Endpoint | Frecuencia sugerida | Qué hace |
+|---|---|---|
+| `POST /api/jobs/acumular-interes` | Mensual | Acumula intereses en cuentas de ahorro y aportación |
+| `POST /api/jobs/notificar-cuotas` | Diaria | Envía un email a los socios con cuotas de préstamo que vencen en los próximos 3 días |
+
+```bash
+curl -X POST https://tu-dominio/api/jobs/notificar-cuotas -H "x-job-secret: $JOB_SECRET"
 ```
 
 ## Build de producción
