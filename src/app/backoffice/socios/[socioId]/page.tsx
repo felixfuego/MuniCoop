@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Banknote, FileText, PiggyBank, Plus, UserRound, Wallet } from "lucide-react";
+import { Banknote, Download, FileText, PiggyBank, Plus, UserRound, Wallet } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -30,11 +30,26 @@ export default async function SocioDetallePage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-sm text-muted-foreground">Socio {socio.numeroSocio}</p>
-        <h1 className="text-2xl font-semibold">
-          {socio.nombres} {socio.apellidos}
-        </h1>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-muted-foreground">Socio {socio.numeroSocio}</p>
+          <h1 className="text-2xl font-semibold">
+            {socio.nombres} {socio.apellidos}
+          </h1>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <p className="w-full text-xs text-muted-foreground">Estado de cuenta</p>
+          {(["csv", "xlsx", "pdf"] as const).map((formato) => (
+            <a
+              key={formato}
+              href={`/api/reportes/estado-cuenta/${socio.id}?formato=${formato}`}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5 uppercase")}
+            >
+              <Download className="size-3.5" />
+              {formato}
+            </a>
+          ))}
+        </div>
       </div>
 
       <Tabs defaultValue="datos">
