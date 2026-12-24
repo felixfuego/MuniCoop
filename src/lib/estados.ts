@@ -50,6 +50,7 @@ export const TIPOS_MOVIMIENTO: Record<string, InfoEstado> = {
   RETIRO: { etiqueta: "Retiro", variante: "warning" },
   INTERES: { etiqueta: "Interés", variante: "outline" },
   REVERSO: { etiqueta: "Anulación", variante: "destructive" },
+  DESEMBOLSO: { etiqueta: "Préstamo recibido", variante: "success" },
 };
 export const infoTipoMovimiento = crearResolvedor(TIPOS_MOVIMIENTO);
 
@@ -69,6 +70,35 @@ export const METODOS_PAGO: Record<string, string> = {
   TRANSFERENCIA: "Transferencia",
   CHEQUE: "Cheque",
   DEDUCCION_PLANILLA: "Deducción de planilla",
+};
+
+export const FORMAS_DESEMBOLSO: Record<string, string> = {
+  CUENTA_AHORRO: "A su cuenta de ahorro",
+  EFECTIVO: "Efectivo de mi caja",
+  TRANSFERENCIA: "Transferencia",
+  CHEQUE: "Cheque",
+};
+
+/** Nombre de un solo movimiento. */
+export const TIPO_MOVIMIENTO_CAJA: Record<string, string> = {
+  PAGO_PRESTAMO: "Pago de préstamo",
+  DEPOSITO: "Depósito",
+  RETIRO: "Retiro",
+  DESEMBOLSO: "Entrega de préstamo",
+  INGRESO: "Ingreso a caja",
+  EGRESO: "Egreso de caja",
+  ANULACION: "Anulación",
+};
+
+/** Nombre del grupo, para los totales. */
+export const TIPOS_MOVIMIENTO_CAJA: Record<string, string> = {
+  PAGO_PRESTAMO: "Pagos de préstamos",
+  DEPOSITO: "Depósitos",
+  RETIRO: "Retiros",
+  DESEMBOLSO: "Préstamos entregados",
+  INGRESO: "Otros ingresos",
+  EGRESO: "Otros egresos",
+  ANULACION: "Anulaciones",
 };
 
 export const TIPOS_PAGO: Record<string, string> = {

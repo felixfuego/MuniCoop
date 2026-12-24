@@ -69,7 +69,7 @@ describe("separación de funciones", () => {
     expect((await decidir(otro.id)).estado).toBe("APROBADO");
 
     const desembolsar = (id: string) =>
-      desembolsarPrestamo({ prestamoId: p.id, desembolsadoPorId: id });
+      desembolsarPrestamo({ prestamoId: p.id, desembolsadoPorId: id, forma: "EFECTIVO" });
     await expect(desembolsar(e.admin.id)).rejects.toThrow("ES_SOLICITANTE");
     await expect(desembolsar(otro.id)).rejects.toThrow("YA_APROBO");
 

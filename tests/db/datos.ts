@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import type { Rol } from "@/generated/prisma/client";
+import { abrirCaja } from "@/server/services/caja.service";
 import { crearSocio } from "@/server/services/socio.service";
 import {
   crearSolicitudPrestamo,
@@ -9,7 +10,7 @@ import {
 
 export async function limpiar() {
   await db.$executeRaw`TRUNCATE usuarios, socios, prestamos, audit_logs, intentos_acceso,
-    configuraciones_interes, configuraciones_niveles_aprobacion, tipos_prestamo CASCADE`;
+    configuraciones_interes, configuraciones_niveles_aprobacion, tipos_prestamo, cajas CASCADE`;
   const condiciones = {
     tasaInteresMensual: 0.015,
     plazoMaximoMeses: 60,
@@ -53,14 +54,17 @@ export async function usuario(rol: Rol, nivelAprobacionMax: number | null = null
   });
 }
 
+/** El cajero ya tiene su caja abierta, con efectivo de sobra. */
 export async function equipo() {
-  return {
+  const e = {
     solicita: await usuario("ANALISTA_CREDITO", 1),
     analista: await usuario("ANALISTA_CREDITO", 1),
     aprobador: await usuario("APROBADOR", 2),
     cajero: await usuario("CAJERO"),
     admin: await usuario("ADMIN", 3),
   };
+  await abrirCaja({ cajeroId: e.cajero.id, fondoInicial: 500_000 });
+  return e;
 }
 
 let numero = 0;
@@ -109,7 +113,7 @@ export async function prestamoActivo(e: Equipo, socioId: string, condiciones = F
     e.solicita.id,
   );
   await aprobarTodo(solicitud.id, e);
-  return desembolsarPrestamo({ prestamoId: solicitud.id, desembolsadoPorId: e.cajero.id });
+  return desembolsarPrestamo({ prestamoId: solicitud.id, desembolsadoPorId: e.cajero.id, forma: "EFECTIVO" });
 }
 
 /** Abre las conexiones de antemano: con ellas frías las operaciones no llegan a coincidir. */

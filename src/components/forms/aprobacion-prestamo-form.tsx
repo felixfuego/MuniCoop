@@ -2,7 +2,16 @@
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { FORMAS_DESEMBOLSO } from "@/lib/estados";
 import { useAccionConAviso } from "@/hooks/use-accion-con-aviso";
 import {
   aprobarPrestamoAction,
@@ -46,8 +55,25 @@ export function DesembolsoForm({
   const [formAction, isPending] = useAccionConAviso(desembolsarPrestamoAction);
 
   return (
-    <form action={formAction} className="space-y-2">
+    <form action={formAction} className="flex flex-wrap items-end gap-3">
       <input type="hidden" name="prestamoId" value={prestamoId} />
+      {!esRefinanciamiento && (
+        <div className="grid gap-2">
+          <Label htmlFor="forma">Cómo se entrega</Label>
+          <Select name="forma" defaultValue="CUENTA_AHORRO" items={FORMAS_DESEMBOLSO}>
+            <SelectTrigger id="forma" className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(FORMAS_DESEMBOLSO).map(([valor, etiqueta]) => (
+                <SelectItem key={valor} value={valor}>
+                  {etiqueta}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
       <Button type="submit" disabled={isPending}>
         {isPending
           ? "Procesando..."

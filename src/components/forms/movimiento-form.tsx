@@ -1,7 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,41 +11,34 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { MetodoPagoSelect } from "@/components/forms/metodo-pago-select";
+import { useAccionConAviso, type ResultadoAccion } from "@/hooks/use-accion-con-aviso";
 import { useFormValues } from "@/hooks/use-form-values";
-import type { MovimientoFormState } from "@/server/actions/ahorros.actions";
 
 type MovimientoAction = (
-  prevState: MovimientoFormState,
+  prevState: ResultadoAccion,
   formData: FormData,
-) => Promise<MovimientoFormState>;
+) => Promise<ResultadoAccion>;
 
 const VALORES_INICIALES = { tipo: "DEPOSITO", monto: "", descripcion: "" };
 
 export function MovimientoForm({
   action,
   cuentaId,
-  socioId,
 }: {
   action: MovimientoAction;
   cuentaId: string;
-  socioId: string;
 }) {
-  const [state, formAction, isPending] = useActionState(action, undefined);
   const { values, setValue, handleChange, setValues } = useFormValues(VALORES_INICIALES);
-
-  useEffect(() => {
-    if (!state) return;
-    if ("error" in state) toast.error(state.error);
-    if ("success" in state) {
-      toast.success(state.success);
-      setValues(VALORES_INICIALES);
-    }
-  }, [state, setValues]);
+  const [registrados, setRegistrados] = useState(0);
+  const [formAction, isPending] = useAccionConAviso(action, () => {
+    setValues(VALORES_INICIALES);
+    setRegistrados((n) => n + 1);
+  });
 
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3 rounded-lg border p-4">
       <input type="hidden" name="cuentaId" value={cuentaId} />
-      <input type="hidden" name="socioId" value={socioId} />
 
       <div className="grid gap-2">
         <Label htmlFor="tipo">Movimiento</Label>
@@ -80,6 +72,9 @@ export function MovimientoForm({
           className="w-32"
         />
       </div>
+
+      {/* La clave lo devuelve a «Efectivo» para el siguiente movimiento. */}
+      <MetodoPagoSelect key={registrados} id="metodoPagoMovimiento" />
 
       <div className="min-w-48 flex-1 space-y-2">
         <Label htmlFor="descripcion">Descripción</Label>

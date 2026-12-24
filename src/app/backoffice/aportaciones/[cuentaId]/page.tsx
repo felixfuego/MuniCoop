@@ -1,14 +1,16 @@
-import { puedeAnular } from "@/lib/auth/permisos";
+import { esDeCaja, puedeAnular } from "@/lib/auth/permisos";
 import { requireStaff } from "@/lib/auth/session";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { MovimientoForm } from "@/components/forms/movimiento-form";
+import { AvisoCaja } from "@/components/aviso-caja";
 import { MovimientosTable } from "@/components/tables/movimientos-table";
 import {
   registrarMovimientoAportacionAction,
   reversarMovimientoAportacionAction,
 } from "@/server/actions/ahorros.actions";
 import { obtenerCuentaAportacionConMovimientos } from "@/server/services/cuentaAportacion.service";
+import { situacionCaja } from "@/server/services/caja.service";
 import { formatearLempiras } from "@/lib/utils";
 
 export default async function CuentaAportacionPage({
@@ -23,6 +25,7 @@ export default async function CuentaAportacionPage({
   if (!cuenta) {
     notFound();
   }
+  const caja = await situacionCaja(usuario.id);
 
   return (
     <div className="space-y-6">
@@ -41,11 +44,12 @@ export default async function CuentaAportacionPage({
         </p>
       </div>
 
-      <MovimientoForm
-        action={registrarMovimientoAportacionAction}
-        cuentaId={cuenta.id}
-        socioId={cuenta.socio.id}
-      />
+      {esDeCaja(usuario.rol) &&
+        (caja === "ABIERTA" ? (
+          <MovimientoForm action={registrarMovimientoAportacionAction} cuentaId={cuenta.id} />
+        ) : (
+          <AvisoCaja situacion={caja} />
+        ))}
 
       <MovimientosTable
         movimientos={cuenta.movimientos}

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { ERRORES_CAJA } from "@/lib/caja/errores";
 import { montoSchema } from "@/lib/validaciones/monto";
 import type { ResultadoAccion } from "@/hooks/use-accion-con-aviso";
 import { requireStaff } from "@/lib/auth/session";
@@ -11,87 +12,71 @@ import {
   reversarMovimientoAportacion,
 } from "@/server/services/cuentaAportacion.service";
 
-export type MovimientoFormState = { error: string } | { success: string } | undefined;
+const movimientoSchema = z
+  .object({
+    cuentaId: z.string().min(1),
+    tipo: z.enum(["DEPOSITO", "RETIRO"]),
+    monto: montoSchema,
+    metodoPago: z.enum(["EFECTIVO", "TRANSFERENCIA", "CHEQUE", "DEDUCCION_PLANILLA"]),
+    descripcion: z.string().optional(),
+  })
+  .refine((d) => d.tipo === "DEPOSITO" || d.metodoPago !== "DEDUCCION_PLANILLA", {
+    message: "Un retiro no se entrega por deducción de planilla.",
+  });
 
-const movimientoSchema = z.object({
-  cuentaId: z.string().min(1),
-  socioId: z.string().min(1),
-  tipo: z.enum(["DEPOSITO", "RETIRO"]),
-  monto: montoSchema,
-  descripcion: z.string().optional(),
-});
+const ERRORES_MOVIMIENTO: Record<string, string> = {
+  ...ERRORES_CAJA,
+  SALDO_INSUFICIENTE: "Saldo insuficiente para el retiro.",
+  CUENTA_INACTIVA: "La cuenta no está activa.",
+};
 
-export async function registrarMovimientoAhorroAction(
-  _prevState: MovimientoFormState,
+async function registrar(
   formData: FormData,
-): Promise<MovimientoFormState> {
+  hacer: (
+    datos: z.infer<typeof movimientoSchema> & { registradoPorId: string },
+  ) => Promise<{ comprobanteId: string }>,
+): Promise<ResultadoAccion> {
   const usuario = await requireStaff(["ADMIN", "CAJERO"]);
 
   const parsed = movimientoSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos." };
   }
-  const d = parsed.data;
+  const { tipo } = parsed.data;
 
+  let comprobanteId: string;
   try {
-    await registrarMovimientoAhorro({
-      cuentaAhorroId: d.cuentaId,
-      tipo: d.tipo,
-      monto: d.monto,
-      descripcion: d.descripcion,
-      registradoPorId: usuario.id,
-    });
+    ({ comprobanteId } = await hacer({ ...parsed.data, registradoPorId: usuario.id }));
   } catch (error) {
-    if (error instanceof Error && error.message === "SALDO_INSUFICIENTE") {
-      return { error: "Saldo insuficiente para el retiro." };
-    }
-    if (error instanceof Error && error.message === "CUENTA_INACTIVA") {
-      return { error: "La cuenta no está activa." };
-    }
-    throw error;
+    const mensaje = error instanceof Error ? ERRORES_MOVIMIENTO[error.message] : undefined;
+    if (!mensaje) throw error;
+    return { error: mensaje };
   }
 
-  revalidatePath(`/backoffice/ahorros/${d.cuentaId}`);
-  revalidatePath(`/backoffice/socios/${d.socioId}`);
-  return { success: d.tipo === "DEPOSITO" ? "Depósito registrado." : "Retiro registrado." };
+  revalidatePath("/backoffice", "layout");
+  return {
+    success: tipo === "DEPOSITO" ? "Depósito registrado." : "Retiro registrado.",
+    recibo: `/recibo/caja/${comprobanteId}`,
+  };
+}
+
+export async function registrarMovimientoAhorroAction(_prev: ResultadoAccion, formData: FormData) {
+  return registrar(formData, ({ cuentaId, ...datos }) =>
+    registrarMovimientoAhorro({ cuentaAhorroId: cuentaId, ...datos }),
+  );
 }
 
 export async function registrarMovimientoAportacionAction(
-  _prevState: MovimientoFormState,
+  _prev: ResultadoAccion,
   formData: FormData,
-): Promise<MovimientoFormState> {
-  const usuario = await requireStaff(["ADMIN", "CAJERO"]);
-
-  const parsed = movimientoSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Datos inválidos." };
-  }
-  const d = parsed.data;
-
-  try {
-    await registrarMovimientoAportacion({
-      cuentaAportacionId: d.cuentaId,
-      tipo: d.tipo,
-      monto: d.monto,
-      descripcion: d.descripcion,
-      registradoPorId: usuario.id,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message === "SALDO_INSUFICIENTE") {
-      return { error: "Saldo insuficiente para el retiro." };
-    }
-    if (error instanceof Error && error.message === "CUENTA_INACTIVA") {
-      return { error: "La cuenta no está activa." };
-    }
-    throw error;
-  }
-
-  revalidatePath(`/backoffice/aportaciones/${d.cuentaId}`);
-  revalidatePath(`/backoffice/socios/${d.socioId}`);
-  return { success: d.tipo === "DEPOSITO" ? "Depósito registrado." : "Retiro registrado." };
+) {
+  return registrar(formData, ({ cuentaId, ...datos }) =>
+    registrarMovimientoAportacion({ cuentaAportacionId: cuentaId, ...datos }),
+  );
 }
 
 const ERRORES_REVERSO: Record<string, string> = {
+  ...ERRORES_CAJA,
   NO_REVERSABLE: "Solo se pueden anular depósitos y retiros.",
   YA_ANULADO: "Este movimiento ya estaba anulado.",
   MISMA_PERSONA: "Tú registraste este movimiento. Debe anularlo otra persona.",

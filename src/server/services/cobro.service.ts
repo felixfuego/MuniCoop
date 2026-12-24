@@ -3,6 +3,7 @@ import { Prisma, type MetodoPago } from "@/generated/prisma/client";
 import { calcularMaximoAbono } from "@/lib/amortizacion/engine";
 import { calcularDeuda, repartirPago } from "@/lib/cobro/engine";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { etiquetaSocio, registrarEnCaja, reversarEnCaja } from "@/server/services/caja.service";
 import {
   aCuotaCalculada,
   aCuotaPorCobrar,
@@ -33,6 +34,28 @@ function condicionesMora(prestamo: { tasaMoraMensual: Prisma.Decimal; diasGracia
     tasaMoraMensual: prestamo.tasaMoraMensual.toString(),
     diasGracia: prestamo.diasGracia,
   };
+}
+
+/** Anota en la caja de quien cobró un pago recién registrado. */
+export async function anotarPagoEnCaja(
+  tx: Prisma.TransactionClient,
+  pago: {
+    id: string;
+    numeroRecibo: number;
+    monto: Prisma.Decimal;
+    metodoPago: MetodoPago;
+    registradoPorId: string;
+  },
+  socioId: string,
+) {
+  await registrarEnCaja(tx, {
+    usuarioId: pago.registradoPorId,
+    tipo: "PAGO_PRESTAMO",
+    metodoPago: pago.metodoPago,
+    monto: pago.monto,
+    concepto: `Recibo ${pago.numeroRecibo} · ${await etiquetaSocio(tx, socioId)}`,
+    pagoId: pago.id,
+  });
 }
 
 /** Lo que debe hoy un préstamo activo, o null si no tiene nada por cobrar. */
@@ -130,6 +153,7 @@ export async function registrarPago(args: DatosPago & { monto: number; fecha?: D
     }
 
     const estado = await sincronizarEstados(tx, prestamo.id, fecha);
+    await anotarPagoEnCaja(tx, pago, prestamo.socioId);
 
     await registrarAuditoria(tx, {
       usuarioId: args.registradoPorId,
@@ -166,6 +190,7 @@ export async function registrarCargosRefinanciamiento(args: DatosPago) {
       },
       omit: { respaldo: true },
     });
+    await anotarPagoEnCaja(tx, pago, prestamo.socioId);
     await registrarAuditoria(tx, {
       usuarioId: args.registradoPorId,
       accion: "COBRAR_CARGOS_REFINANCIAMIENTO",
@@ -232,6 +257,11 @@ export async function anularPago(args: { pagoId: string; usuarioId: string; moti
       await sincronizarEstados(tx, prestamoId, new Date());
     }
 
+    await reversarEnCaja(tx, {
+      original: { pagoId: pago.id },
+      usuarioId: args.usuarioId,
+      motivo: args.motivo,
+    });
     await registrarAuditoria(tx, {
       usuarioId: args.usuarioId,
       accion: "ANULAR_PAGO",

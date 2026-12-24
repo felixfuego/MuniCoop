@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
 import type { ResultadoAccion } from "@/hooks/use-accion-con-aviso";
+import { ERRORES_CAJA } from "@/lib/caja/errores";
 import { formatearLempiras } from "@/lib/utils";
 import { montoSchema } from "@/lib/validaciones/monto";
 import {
@@ -20,6 +21,7 @@ const datosPago = z.object({
 });
 
 const ERRORES: Record<string, string> = {
+  ...ERRORES_CAJA,
   ESTADO_INVALIDO: "El préstamo cambió de estado. Actualiza la página.",
   SIN_CARGOS_PENDIENTES: "Los cargos de este refinanciamiento ya se cobraron.",
   YA_ANULADO: "Este pago ya estaba anulado.",
@@ -50,7 +52,7 @@ export async function registrarPagoAction(
     revalidatePath(`/backoffice/prestamos/${parsed.data.prestamoId}`);
     return {
       success: `Recibo ${pago.numeroRecibo} por ${formatearLempiras(pago.monto)} registrado.${liquidado ? " El préstamo quedó pagado." : ""}`,
-      pagoId: pago.id,
+      recibo: `/recibo/${pago.id}`,
     };
   } catch (error) {
     if (error instanceof PagoExcedeDeudaError) {
@@ -74,7 +76,7 @@ export async function registrarCargosAction(
       registradoPorId: usuario.id,
     });
     revalidatePath(`/backoffice/prestamos/${parsed.data.prestamoId}`);
-    return { success: `Recibo ${pago.numeroRecibo} registrado.`, pagoId: pago.id };
+    return { success: `Recibo ${pago.numeroRecibo} registrado.`, recibo: `/recibo/${pago.id}` };
   } catch (error) {
     return { error: mensajeError(error) };
   }

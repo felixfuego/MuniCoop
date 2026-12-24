@@ -102,6 +102,9 @@ npx playwright install --with-deps chromium
 - **Cobro:** desde la cuota más antigua, primero mora, luego interés y después capital. Lo que sobra adelanta cuotas con su interés.
 - **Mora:** capital vencido de cada cuota × mora mensual ÷ 30 × días de atraso, sin contar los días de gracia. No genera interés sobre la mora.
 - **Anulaciones:** las autoriza un aprobador, gerencia o administrador distinto de quien registró, con motivo. De los pagos de un préstamo solo se anula el último; todo vuelve a como estaba antes.
+- **Caja:** quien cobra, recibe o entrega dinero (cajero o administrador) necesita su propia caja abierta ese día. Pagos, depósitos, retiros y desembolsos se anotan solos; el resto se registra como ingreso o egreso con su motivo. No se entrega más efectivo del que hay.
+- **Cierre de caja:** se cuentan billetes y monedas sin ver cuánto debería haber. Si no cuadra, hay que contar otra vez o explicar la diferencia; el primer conteo queda en la auditoría. Administración o gerencia revisa cada cierre, y no puede ser quien abrió o cerró esa caja. Un cierre no cambia: si después se anula un cobro, el dinero sale de la caja que esté abierta.
+- **Desembolso:** en efectivo, transferencia o cheque desde la caja, o a la cuenta de ahorro del socio, que no necesita caja.
 - **Acceso:** 5 intentos cada 15 minutos por cuenta. Las contraseñas temporales se cambian al entrar. Desactivar un usuario o restablecer su contraseña cierra sus sesiones.
 
 ## Jobs programados

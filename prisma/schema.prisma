@@ -52,6 +52,10 @@ model Usuario {
   abonosRegistrados          AbonoCapital[]
   refinanciamientosAprobados Refinanciamiento[]
   auditLogs                  AuditLog[]
+  cajas                      Caja[]                 @relation("CajaCajero")
+  cajasCerradas              Caja[]                 @relation("CajaCerradaPor")
+  cajasRevisadas             Caja[]                 @relation("CajaRevisadaPor")
+  movimientosCaja            MovimientoCaja[]
 
   @@map("usuarios")
 }
@@ -174,6 +178,8 @@ enum TipoMovimiento {
   INTERES
   /// Anula un depósito o un retiro mal registrado
   REVERSO
+  /// Préstamo entregado en la cuenta de ahorro
+  DESEMBOLSO
 }
 
 model CuentaAhorro {
@@ -205,9 +211,10 @@ model MovimientoAhorro {
   createdAt       DateTime       @default(now())
 
   /// Movimiento que este reverso anula
-  reversaAId   String?           @unique
-  reversaA     MovimientoAhorro? @relation("ReversoMovimientoAhorro", fields: [reversaAId], references: [id])
-  reversadoPor MovimientoAhorro? @relation("ReversoMovimientoAhorro")
+  reversaAId     String?           @unique
+  reversaA       MovimientoAhorro? @relation("ReversoMovimientoAhorro", fields: [reversaAId], references: [id])
+  reversadoPor   MovimientoAhorro? @relation("ReversoMovimientoAhorro")
+  movimientoCaja MovimientoCaja?
 
   /// Mes pagado ("AAAA-MM"), solo en movimientos INTERES: impide pagar dos veces el mismo mes
   periodoInteres String?
@@ -245,9 +252,10 @@ model MovimientoAportacion {
   createdAt          DateTime         @default(now())
 
   /// Movimiento que este reverso anula
-  reversaAId   String?               @unique
-  reversaA     MovimientoAportacion? @relation("ReversoMovimientoAportacion", fields: [reversaAId], references: [id])
-  reversadoPor MovimientoAportacion? @relation("ReversoMovimientoAportacion")
+  reversaAId     String?               @unique
+  reversaA       MovimientoAportacion? @relation("ReversoMovimientoAportacion", fields: [reversaAId], references: [id])
+  reversadoPor   MovimientoAportacion? @relation("ReversoMovimientoAportacion")
+  movimientoCaja MovimientoCaja?
 
   /// Mes pagado ("AAAA-MM"), solo en movimientos INTERES: impide pagar dos veces el mismo mes
   periodoInteres String?
@@ -308,6 +316,13 @@ model TipoPrestamo {
   @@map("tipos_prestamo")
 }
 
+enum FormaDesembolso {
+  EFECTIVO
+  TRANSFERENCIA
+  CHEQUE
+  CUENTA_AHORRO
+}
+
 enum EstadoPrestamo {
   SOLICITADO
   EN_APROBACION
@@ -342,15 +357,17 @@ model Prestamo {
   fechaAprobado   DateTime?
   fechaDesembolso DateTime?
 
-  montoSolicitado                 Decimal  @db.Decimal(12, 2)
+  montoSolicitado                 Decimal          @db.Decimal(12, 2)
   plazoAnios                      Int
   mesesAPagar                     Int
-  tasaInteresMensual              Decimal  @db.Decimal(6, 4)
-  tasaInteresAnual                Decimal  @db.Decimal(6, 4)
-  porcentajeGastosAdministrativos Decimal  @default(0.02) @db.Decimal(6, 4)
-  gastosAdministrativos           Decimal? @db.Decimal(12, 2)
-  comisionDesembolso              Decimal  @db.Decimal(12, 2)
-  montoADepositar                 Decimal? @db.Decimal(12, 2)
+  tasaInteresMensual              Decimal          @db.Decimal(6, 4)
+  tasaInteresAnual                Decimal          @db.Decimal(6, 4)
+  porcentajeGastosAdministrativos Decimal          @default(0.02) @db.Decimal(6, 4)
+  gastosAdministrativos           Decimal?         @db.Decimal(12, 2)
+  comisionDesembolso              Decimal          @db.Decimal(12, 2)
+  montoADepositar                 Decimal?         @db.Decimal(12, 2)
+  /// null = refinanciamiento, sin desembolsar o anterior al control de caja
+  formaDesembolso                 FormaDesembolso?
 
   tipoPrestamoId  String?
   tipoPrestamo    TipoPrestamo? @relation(fields: [tipoPrestamoId], references: [id])
@@ -371,6 +388,7 @@ model Prestamo {
   aprobaciones           AprobacionPrestamo[]
   refinanciamientoOrigen Refinanciamiento?    @relation("RefinanciamientoOrigen")
   refinanciamientoNuevo  Refinanciamiento?    @relation("RefinanciamientoNuevo")
+  desembolsoCaja         MovimientoCaja?
 
   @@index([prestamoOrigenId])
   @@map("prestamos")
@@ -489,8 +507,9 @@ model Pago {
   anuladoPor      Usuario?  @relation("PagoAnuladoPor", fields: [anuladoPorId], references: [id])
   motivoAnulacion String?
 
-  abonoCapital AbonoCapital?
-  aplicaciones AplicacionPago[]
+  abonoCapital   AbonoCapital?
+  aplicaciones   AplicacionPago[]
+  movimientoCaja MovimientoCaja?
 
   @@index([prestamoId])
   @@map("pagos")
@@ -544,6 +563,96 @@ model Refinanciamiento {
   createdAt              DateTime @default(now())
 
   @@map("refinanciamientos")
+}
+
+// ---------------------------------------------------------------------------
+// Caja
+// ---------------------------------------------------------------------------
+
+enum EstadoCaja {
+  ABIERTA
+  CERRADA
+}
+
+/// Turno de caja de una persona: se abre con un fondo y se cierra contando el efectivo.
+model Caja {
+  id           String     @id @default(cuid())
+  numero       Int        @unique @default(autoincrement())
+  cajeroId     String
+  cajero       Usuario    @relation("CajaCajero", fields: [cajeroId], references: [id])
+  /// Igual a cajeroId mientras está abierta y null al cerrar: impide tener dos abiertas
+  abiertaPorId String?    @unique
+  estado       EstadoCaja @default(ABIERTA)
+  fondoInicial Decimal    @db.Decimal(12, 2)
+  abiertaEn    DateTime   @default(now())
+
+  cerradaEn        DateTime?
+  cerradaPorId     String?
+  cerradaPor       Usuario?  @relation("CajaCerradaPor", fields: [cerradaPorId], references: [id])
+  efectivoEsperado Decimal?  @db.Decimal(12, 2)
+  efectivoContado  Decimal?  @db.Decimal(12, 2)
+  /// Contado menos esperado: negativo es faltante, positivo es sobrante
+  diferencia       Decimal?  @db.Decimal(12, 2)
+  /// Cantidad de billetes y monedas por denominación
+  conteo           Json?
+  observacion      String?
+
+  revisadaEn    DateTime?
+  revisadaPorId String?
+  revisadaPor   Usuario?  @relation("CajaRevisadaPor", fields: [revisadaPorId], references: [id])
+  notaRevision  String?
+
+  movimientos MovimientoCaja[]
+
+  @@index([abiertaEn])
+  @@index([cajeroId])
+  @@map("cajas")
+}
+
+enum TipoMovimientoCaja {
+  PAGO_PRESTAMO
+  DEPOSITO
+  RETIRO
+  DESEMBOLSO
+  /// Entra dinero que no es de un socio, por ejemplo cambio traído del banco
+  INGRESO
+  /// Sale dinero que no es de un socio, por ejemplo un gasto o un envío al banco
+  EGRESO
+  ANULACION
+}
+
+model MovimientoCaja {
+  id              String             @id @default(cuid())
+  /// Número del comprobante
+  numero          Int                @unique @default(autoincrement())
+  cajaId          String
+  caja            Caja               @relation(fields: [cajaId], references: [id])
+  tipo            TipoMovimientoCaja
+  metodoPago      MetodoPago
+  /// Con signo: positivo entra, negativo sale
+  monto           Decimal            @db.Decimal(12, 2)
+  concepto        String
+  fecha           DateTime           @default(now())
+  registradoPorId String
+  registradoPor   Usuario            @relation(fields: [registradoPorId], references: [id])
+
+  pagoId                 String?               @unique
+  pago                   Pago?                 @relation(fields: [pagoId], references: [id])
+  movimientoAhorroId     String?               @unique
+  movimientoAhorro       MovimientoAhorro?     @relation(fields: [movimientoAhorroId], references: [id])
+  movimientoAportacionId String?               @unique
+  movimientoAportacion   MovimientoAportacion? @relation(fields: [movimientoAportacionId], references: [id])
+  /// Préstamo entregado con este movimiento
+  prestamoId             String?               @unique
+  prestamo               Prestamo?             @relation(fields: [prestamoId], references: [id])
+
+  /// Movimiento que esta anulación deshace
+  reversaAId   String?         @unique
+  reversaA     MovimientoCaja? @relation("ReversoMovimientoCaja", fields: [reversaAId], references: [id])
+  reversadoPor MovimientoCaja? @relation("ReversoMovimientoCaja")
+
+  @@index([cajaId])
+  @@map("movimientos_caja")
 }
 
 // ---------------------------------------------------------------------------

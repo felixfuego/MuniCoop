@@ -4,3 +4,13 @@ import type { Rol } from "@/generated/prisma/client";
 export function puedeAnular(rol: Rol | undefined): boolean {
   return rol === "ADMIN" || rol === "APROBADOR" || rol === "GERENCIA";
 }
+
+/** Roles que manejan dinero: cobran, reciben, entregan y abren caja. */
+export function esDeCaja(rol: Rol | undefined): boolean {
+  return rol === "ADMIN" || rol === "CAJERO";
+}
+
+/** Roles que ven las cajas de todos, las revisan y cierran una abandonada. */
+export function puedeSupervisarCaja(rol: Rol | undefined): boolean {
+  return rol === "ADMIN" || rol === "GERENCIA";
+}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Inbox } from "lucide-react";
 import { AnularForm } from "@/components/forms/anular-form";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ export interface MovimientoRow {
   fecha: Date;
   registradoPorId?: string | null;
   reversadoPor?: { id: string } | null;
+  movimientoCaja?: { id: string } | null;
 }
 
 type AccionAnular = React.ComponentProps<typeof AnularForm>["action"];
@@ -62,6 +64,15 @@ export function MovimientosTable({
                 <TableCell className="text-muted-foreground">
                   {m.descripcion ?? "—"}
                   {m.reversadoPor && " (anulado)"}
+                  {m.movimientoCaja && (
+                    <Link
+                      href={`/recibo/caja/${m.movimientoCaja.id}`}
+                      target="_blank"
+                      className="ml-2 underline underline-offset-4"
+                    >
+                      Comprobante
+                    </Link>
+                  )}
                 </TableCell>
                 <TableCell className="text-right">
                   {m.tipo === "RETIRO" || Number(m.monto) < 0 ? "-" : "+"}

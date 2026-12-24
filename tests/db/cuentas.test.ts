@@ -14,10 +14,11 @@ beforeEach(async () => {
 });
 
 describe.each(["ahorro", "aportación"] as const)("movimientos de %s", (cuenta) => {
+  const comun = () => ({ metodoPago: "EFECTIVO" as const, registradoPorId: e.cajero.id });
   const mover = (s: Awaited<ReturnType<typeof socio>>, tipo: "DEPOSITO" | "RETIRO", monto: number) =>
     cuenta === "ahorro"
-      ? registrarMovimientoAhorro({ cuentaAhorroId: s.cuentaAhorro!.id, tipo, monto })
-      : registrarMovimientoAportacion({ cuentaAportacionId: s.cuentaAportacion!.id, tipo, monto });
+      ? registrarMovimientoAhorro({ cuentaAhorroId: s.cuentaAhorro!.id, tipo, monto, ...comun() })
+      : registrarMovimientoAportacion({ cuentaAportacionId: s.cuentaAportacion!.id, tipo, monto, ...comun() });
   const saldo = async (s: Awaited<ReturnType<typeof socio>>) => {
     const fila =
       cuenta === "ahorro"
@@ -53,7 +54,7 @@ it("no mueve una cuenta suspendida", async () => {
   const s = await socio(e.admin.id);
   await db.cuentaAhorro.update({ where: { id: s.cuentaAhorro!.id }, data: { estado: "SUSPENDIDO" } });
   await expect(
-    registrarMovimientoAhorro({ cuentaAhorroId: s.cuentaAhorro!.id, tipo: "DEPOSITO", monto: 1 }),
+    registrarMovimientoAhorro({ cuentaAhorroId: s.cuentaAhorro!.id, tipo: "DEPOSITO", monto: 1, metodoPago: "EFECTIVO", registradoPorId: e.cajero.id }),
   ).rejects.toThrow("CUENTA_INACTIVA");
 });
 
@@ -61,7 +62,7 @@ it("anula un movimiento una sola vez, con otra persona y si el saldo alcanza", a
   const s = await socio(e.admin.id);
   const cuentaAhorroId = s.cuentaAhorro!.id;
   const mover = (tipo: "DEPOSITO" | "RETIRO", monto: number) =>
-    registrarMovimientoAhorro({ cuentaAhorroId, tipo, monto, registradoPorId: e.cajero.id });
+    registrarMovimientoAhorro({ cuentaAhorroId, tipo, monto, metodoPago: "EFECTIVO", registradoPorId: e.cajero.id });
   const anular = (movimientoId: string, usuarioId = e.admin.id) =>
     reversarMovimientoAhorro({ movimientoId, usuarioId, motivo: "Error" });
   const saldo = async () =>
@@ -84,11 +85,13 @@ describe("interés mensual", () => {
   it("paga cada mes una sola vez, también con corridas simultáneas", async () => {
     const s = await socio(e.admin.id);
     const cuentaAhorroId = s.cuentaAhorro!.id;
-    await registrarMovimientoAhorro({ cuentaAhorroId, tipo: "DEPOSITO", monto: 12000 });
+    await registrarMovimientoAhorro({ cuentaAhorroId, tipo: "DEPOSITO", monto: 12000, metodoPago: "EFECTIVO", registradoPorId: e.cajero.id });
     await registrarMovimientoAportacion({
       cuentaAportacionId: s.cuentaAportacion!.id,
       tipo: "DEPOSITO",
       monto: 12000,
+      metodoPago: "EFECTIVO",
+      registradoPorId: e.cajero.id,
     });
 
     const enero = new Date("2027-01-02T12:00:00Z");

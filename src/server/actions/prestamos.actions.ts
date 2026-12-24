@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { MENSAJE_SIN_PERMISO } from "@/lib/prestamos/aprobacion";
 import { montoSchema } from "@/lib/validaciones/monto";
+import { ERRORES_CAJA } from "@/lib/caja/errores";
 import { formatearLempiras } from "@/lib/utils";
 import { SaldoSuperaAprobadoError } from "@/server/services/refinanciamiento.service";
 import { requireStaff } from "@/lib/auth/session";
@@ -62,6 +63,9 @@ function mensajeError(error: unknown): string {
       return MENSAJE_SIN_PERMISO[error.message as keyof typeof MENSAJE_SIN_PERMISO];
     }
     if (error.message === "ESTADO_INVALIDO") return "El préstamo ya cambió de estado. Actualiza la página.";
+    if (error.message in ERRORES_CAJA) return ERRORES_CAJA[error.message];
+    if (error.message === "CUENTA_INACTIVA") return "La cuenta de ahorro del socio no está activa.";
+    if (error.message === "SIN_FORMA_DESEMBOLSO") return "Elige cómo se entrega el dinero.";
     if (error.message === "NO_CANCELABLE") return "Este préstamo ya no se puede cancelar.";
     if (error instanceof SaldoSuperaAprobadoError) {
       return `El saldo del préstamo anterior subió después de aprobarse. Cobra primero ${formatearLempiras(error.diferencia)} en ese préstamo y vuelve a aplicar.`;
@@ -128,9 +132,19 @@ export async function desembolsarPrestamoAction(
   const usuario = await requireStaff(["ADMIN", "CAJERO"]);
   const prestamoId = String(formData.get("prestamoId") ?? "");
 
+  const forma = z
+    .enum(["CUENTA_AHORRO", "EFECTIVO", "TRANSFERENCIA", "CHEQUE"])
+    .optional()
+    .safeParse(formData.get("forma") ?? undefined);
+  if (!forma.success) return { error: "Elige cómo se entrega el dinero." };
+
   let esRefinanciamiento: boolean;
   try {
-    const prestamo = await desembolsarPrestamo({ prestamoId, desembolsadoPorId: usuario.id });
+    const prestamo = await desembolsarPrestamo({
+      prestamoId,
+      desembolsadoPorId: usuario.id,
+      forma: forma.data,
+    });
     esRefinanciamiento = prestamo.prestamoOrigenId !== null;
   } catch (error) {
     return { error: mensajeError(error) };

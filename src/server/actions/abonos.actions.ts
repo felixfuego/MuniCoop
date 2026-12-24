@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { ResultadoAccion } from "@/hooks/use-accion-con-aviso";
 import { requireStaff } from "@/lib/auth/session";
 import { montoSchema } from "@/lib/validaciones/monto";
+import { ERRORES_CAJA } from "@/lib/caja/errores";
 import { formatearLempiras } from "@/lib/utils";
 import {
   AbonoExcedeSaldoError,
@@ -33,7 +34,7 @@ export async function registrarAbonoCapitalAction(
   const d = parsed.data;
 
   let mensaje: string;
-  let pagoId: string;
+  let recibo: string;
   try {
     const resultado = await registrarAbonoCapitalExtraordinario({
       prestamoId: d.prestamoId,
@@ -43,7 +44,7 @@ export async function registrarAbonoCapitalAction(
       registradoPorId: usuario.id,
     });
     const { pago, mesesReducidos, interesNoCobrado, liquidado } = resultado;
-    pagoId = pago.id;
+    recibo = `/recibo/${pago.id}`;
     mensaje = liquidado ? "Abono registrado. El préstamo quedó pagado." : "Abono registrado.";
     if (mesesReducidos > 0) {
       mensaje += ` ${mesesReducidos} cuota(s) menos y ${formatearLempiras(interesNoCobrado)} de interés que el socio ya no paga.`;
@@ -61,9 +62,11 @@ export async function registrarAbonoCapitalAction(
     if (error instanceof Error && error.message === "SIN_CUOTAS_POR_VENCER") {
       return { error: "El préstamo no tiene cuotas por vencer a las que abonar." };
     }
+    const errorCaja = error instanceof Error ? ERRORES_CAJA[error.message] : undefined;
+    if (errorCaja) return { error: errorCaja };
     throw error;
   }
 
   revalidatePath(`/backoffice/prestamos/${d.prestamoId}`);
-  return { success: mensaje, pagoId };
+  return { success: mensaje, recibo };
 }

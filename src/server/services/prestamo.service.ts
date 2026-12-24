@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { Prisma, type MetodoPago } from "@/generated/prisma/client";
+import { Prisma, type FormaDesembolso, type MetodoPago } from "@/generated/prisma/client";
 import {
   aplicarAbonoCapitalExtraordinario,
   calcularMaximoAbono,
@@ -9,6 +9,8 @@ import {
 import { motivoNoPuedeDecidir, motivoNoPuedeDesembolsar } from "@/lib/prestamos/aprobacion";
 import { puedeTransicionar } from "@/lib/prestamos/estados";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { etiquetaSocio, registrarEnCaja } from "@/server/services/caja.service";
+import { anotarPagoEnCaja } from "@/server/services/cobro.service";
 import {
   aCuotaCalculada,
   bloquearPrestamo,
@@ -107,6 +109,7 @@ export async function obtenerPrestamoPorId(prestamoId: string) {
       },
       cuotas: { orderBy: { numeroCuota: "asc" } },
       tipoPrestamo: { select: { nombre: true } },
+      desembolsoCaja: { select: { id: true } },
       pagos: {
         omit: { respaldo: true },
         include: {
@@ -247,7 +250,54 @@ export async function registrarAprobacion(args: {
   return resultado;
 }
 
-export async function desembolsarPrestamo(args: { prestamoId: string; desembolsadoPorId: string }) {
+/**
+ * Entrega el dinero: por caja, o como depósito en la cuenta de ahorro, que no
+ * mueve la caja.
+ */
+async function entregarPrestamo(
+  tx: Prisma.TransactionClient,
+  prestamo: { id: string; socioId: string; montoADepositar: Prisma.Decimal | null },
+  forma: FormaDesembolso,
+  usuarioId: string,
+) {
+  const monto = prestamo.montoADepositar;
+  if (!monto) throw new Error("SIN_MONTO_A_DEPOSITAR");
+
+  if (forma !== "CUENTA_AHORRO") {
+    await registrarEnCaja(tx, {
+      usuarioId,
+      tipo: "DESEMBOLSO",
+      metodoPago: forma,
+      monto: monto.negated(),
+      concepto: `Préstamo · ${await etiquetaSocio(tx, prestamo.socioId)}`,
+      prestamoId: prestamo.id,
+    });
+    return;
+  }
+
+  await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE "socioId" = ${prestamo.socioId} FOR UPDATE`;
+  const cuenta = await tx.cuentaAhorro.findUnique({ where: { socioId: prestamo.socioId } });
+  if (cuenta?.estado !== "ACTIVO") throw new Error("CUENTA_INACTIVA");
+  const saldoResultante = cuenta.saldo.plus(monto);
+  await tx.cuentaAhorro.update({ where: { id: cuenta.id }, data: { saldo: saldoResultante } });
+  await tx.movimientoAhorro.create({
+    data: {
+      cuentaAhorroId: cuenta.id,
+      tipo: "DESEMBOLSO",
+      monto,
+      saldoResultante,
+      descripcion: "Desembolso de préstamo",
+      registradoPorId: usuarioId,
+    },
+  });
+}
+
+/** `forma` no se usa al aplicar un refinanciamiento: ahí no se entrega dinero. */
+export async function desembolsarPrestamo(args: {
+  prestamoId: string;
+  desembolsadoPorId: string;
+  forma?: FormaDesembolso;
+}) {
   const resultado = await db.$transaction(async (tx) => {
     await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({
@@ -265,6 +315,7 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
     if (impedimento) throw new Error(impedimento);
 
     const esRefinanciamiento = prestamo.prestamoOrigenId !== null;
+    if (!esRefinanciamiento && !args.forma) throw new Error("SIN_FORMA_DESEMBOLSO");
     const monto = esRefinanciamiento ? await trasladarSaldo(tx, prestamo) : prestamo.montoSolicitado;
 
     const fechaDesembolso = new Date();
@@ -288,18 +339,22 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
       })),
     });
 
+    const forma = esRefinanciamiento ? null : args.forma!;
+    if (forma) await entregarPrestamo(tx, prestamo, forma, args.desembolsadoPorId);
+
     await registrarAuditoria(tx, {
       usuarioId: args.desembolsadoPorId,
       accion: esRefinanciamiento ? "APLICAR_REFINANCIAMIENTO" : "DESEMBOLSAR_PRESTAMO",
       entidad: "Prestamo",
       entidadId: prestamo.id,
-      detalle: { monto: monto.toString() },
+      detalle: { monto: monto.toString(), ...(forma && { forma }) },
     });
 
     return tx.prestamo.update({
       where: { id: prestamo.id },
       data: {
         estado: "ACTIVO",
+        formaDesembolso: forma,
         montoSolicitado: monto,
         gastosAdministrativos: monto
           .times(prestamo.porcentajeGastosAdministrativos)
@@ -459,6 +514,7 @@ export async function registrarAbonoCapitalExtraordinario(args: {
       },
     });
 
+    await anotarPagoEnCaja(tx, pago, prestamo.socioId);
     const liquidado = (await sincronizarEstados(tx, prestamo.id, ahora)) === "PAGADO";
 
     await registrarAuditoria(tx, {

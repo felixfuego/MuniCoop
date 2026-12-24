@@ -17,11 +17,13 @@ import { MENSAJE_SIN_PERMISO } from "@/lib/prestamos/aprobacion";
 import { obtenerImpedimento, obtenerPrestamoPorId } from "@/server/services/prestamo.service";
 import { CargosForm, CobroForm } from "@/components/forms/cobro-form";
 import { PagosTable } from "@/components/tables/pagos-table";
-import { puedeAnular } from "@/lib/auth/permisos";
+import { AvisoCaja } from "@/components/aviso-caja";
+import { esDeCaja, puedeAnular } from "@/lib/auth/permisos";
+import { situacionCaja } from "@/server/services/caja.service";
 import { cargosPendientes, obtenerDeuda } from "@/server/services/cobro.service";
 import { aOpcionTipo, listarTiposPrestamo } from "@/server/services/tipoPrestamo.service";
 import { formatearFecha, formatearLempiras, formatearPorcentaje } from "@/lib/utils";
-import { infoDecisionAprobacion, infoEstadoPrestamo, METODOS_INTERES } from "@/lib/estados";
+import { infoDecisionAprobacion, infoEstadoPrestamo, FORMAS_DESEMBOLSO, METODOS_INTERES } from "@/lib/estados";
 
 const PRESTAMO_ACTIVO_O_MORA = new Set(["ACTIVO", "EN_MORA"]);
 
@@ -38,10 +40,11 @@ export default async function PrestamoDetallePage({
     notFound();
   }
 
-  const [impedimento, deuda, tipos] = await Promise.all([
+  const [impedimento, deuda, tipos, caja] = await Promise.all([
     obtenerImpedimento(usuario.id, prestamo),
     obtenerDeuda(prestamo.id),
     listarTiposPrestamo({ soloActivos: true }),
+    situacionCaja(usuario.id),
   ]);
   const cargos = cargosPendientes(prestamo);
   const ultimoPago = prestamo.pagos.find(
@@ -60,7 +63,7 @@ export default async function PrestamoDetallePage({
       .map((p) => p.id),
   );
   const esRefinanciamiento = prestamo.prestamoOrigen !== null;
-  const esCaja = usuario.rol === "ADMIN" || usuario.rol === "CAJERO";
+  const esCaja = esDeCaja(usuario.rol);
   const refinanciamientoVigente = prestamo.refinanciamientos.find(
     (r) => r.estado !== "RECHAZADO" && r.estado !== "CANCELADO",
   );
@@ -152,6 +155,20 @@ export default async function PrestamoDetallePage({
               {esRefinanciamiento && (
                 <p className="text-sm text-muted-foreground">
                   No se entrega dinero: el monto paga el préstamo anterior.
+                </p>
+              )}
+              {prestamo.formaDesembolso && (
+                <p className="text-sm text-muted-foreground">
+                  Entregado: {FORMAS_DESEMBOLSO[prestamo.formaDesembolso].replace(" de mi caja", "")}
+                  {prestamo.desembolsoCaja && (
+                    <Link
+                      href={`/recibo/caja/${prestamo.desembolsoCaja.id}`}
+                      target="_blank"
+                      className="ml-2 underline underline-offset-4"
+                    >
+                      Comprobante
+                    </Link>
+                  )}
                 </p>
               )}
             </CardContent>
@@ -255,7 +272,10 @@ export default async function PrestamoDetallePage({
                 </div>
               </dl>
             )}
-            {deuda && esCaja && (
+            {esCaja && caja !== "ABIERTA" && (deuda || cargos.greaterThan(0)) && (
+              <AvisoCaja situacion={caja} />
+            )}
+            {deuda && esCaja && caja === "ABIERTA" && (
               <>
                 <CobroForm
                   key={prestamo.pagos.length}
@@ -283,7 +303,7 @@ export default async function PrestamoDetallePage({
                 </p>
               </>
             )}
-            {cargos.greaterThan(0) && esCaja && (
+            {cargos.greaterThan(0) && esCaja && caja === "ABIERTA" && (
               <CargosForm prestamoId={prestamo.id} monto={formatearLempiras(cargos)} />
             )}
             {prestamo.pagos.length > 0 && (
@@ -315,8 +335,10 @@ export default async function PrestamoDetallePage({
               <p className="rounded-lg bg-muted p-3 text-sm">
                 Cobra primero las cuotas vencidas. Después se puede abonar a capital.
               </p>
+            ) : esCaja && caja !== "ABIERTA" ? (
+              <AvisoCaja situacion={caja} />
             ) : esCaja ? (
-              <AbonoCapitalForm prestamoId={prestamo.id} />
+              <AbonoCapitalForm key={prestamo.pagos.length} prestamoId={prestamo.id} />
             ) : (
               <p className="rounded-lg bg-muted p-3 text-sm">Lo registra caja o un administrador.</p>
             )}

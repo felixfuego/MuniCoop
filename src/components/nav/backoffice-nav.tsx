@@ -2,14 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Banknote, LayoutDashboard, Percent, Settings, UserCog, Users } from "lucide-react";
+import {
+  Banknote,
+  ClipboardCheck,
+  LayoutDashboard,
+  Percent,
+  Settings,
+  UserCog,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { esDeCaja, puedeSupervisarCaja } from "@/lib/auth/permisos";
 import type { Rol } from "@/generated/prisma/client";
 
 const NAV_BASE = [
   { href: "/backoffice/dashboard", label: "Panel", icon: LayoutDashboard },
   { href: "/backoffice/socios", label: "Socios", icon: Users },
   { href: "/backoffice/prestamos", label: "Préstamos", icon: Banknote },
+];
+
+const NAV_CAJA = [{ href: "/backoffice/caja", label: "Mi caja", icon: Wallet }];
+
+const NAV_SUPERVISION = [
+  { href: "/backoffice/cajas", label: "Cierre del día", icon: ClipboardCheck },
 ];
 
 const NAV_ADMIN = [
@@ -20,7 +36,12 @@ const NAV_ADMIN = [
 
 export function BackofficeNav({ rol }: { rol?: Rol }) {
   const pathname = usePathname();
-  const items = rol === "ADMIN" ? [...NAV_BASE, ...NAV_ADMIN] : NAV_BASE;
+  const items = [
+    ...NAV_BASE,
+    ...(esDeCaja(rol) ? NAV_CAJA : []),
+    ...(puedeSupervisarCaja(rol) ? NAV_SUPERVISION : []),
+    ...(rol === "ADMIN" ? NAV_ADMIN : []),
+  ];
 
   return (
     <SidebarMenu>

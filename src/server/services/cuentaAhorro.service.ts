@@ -1,13 +1,15 @@
 import { db } from "@/lib/db";
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type MetodoPago } from "@/generated/prisma/client";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { etiquetaSocio, registrarEnCaja, reversarEnCaja } from "@/server/services/caja.service";
 
 export async function registrarMovimientoAhorro(args: {
   cuentaAhorroId: string;
   tipo: "DEPOSITO" | "RETIRO";
   monto: number | string | Prisma.Decimal;
+  metodoPago: MetodoPago;
   descripcion?: string;
-  registradoPorId?: string;
+  registradoPorId: string;
 }) {
   return db.$transaction(async (tx) => {
     // Bloquea la cuenta hasta terminar: sin esto, dos movimientos simultáneos leen
@@ -44,6 +46,15 @@ export async function registrarMovimientoAhorro(args: {
       },
     });
 
+    const enCaja = await registrarEnCaja(tx, {
+      usuarioId: args.registradoPorId,
+      tipo: args.tipo,
+      metodoPago: args.metodoPago,
+      monto: args.tipo === "RETIRO" ? monto.negated() : monto,
+      concepto: `Ahorro ${cuenta.numeroCuenta} · ${await etiquetaSocio(tx, cuenta.socioId)}`,
+      movimientoAhorroId: movimiento.id,
+    });
+
     await registrarAuditoria(tx, {
       usuarioId: args.registradoPorId,
       accion: `${args.tipo}_AHORRO`,
@@ -52,7 +63,7 @@ export async function registrarMovimientoAhorro(args: {
       detalle: { monto: monto.toString(), saldoResultante: saldoResultante.toString() },
     });
 
-    return movimiento;
+    return { ...movimiento, comprobanteId: enCaja.id };
   });
 }
 
@@ -99,6 +110,11 @@ export async function reversarMovimientoAhorro(args: {
         registradoPorId: args.usuarioId,
       },
     });
+    await reversarEnCaja(tx, {
+      original: { movimientoAhorroId: original.id },
+      usuarioId: args.usuarioId,
+      motivo: args.motivo,
+    });
     await registrarAuditoria(tx, {
       usuarioId: args.usuarioId,
       accion: "REVERSAR_MOVIMIENTO_AHORRO",
@@ -121,7 +137,10 @@ export async function obtenerCuentaAhorroConMovimientos(cuentaId: string) {
       socio: { select: { id: true, nombres: true, apellidos: true, numeroSocio: true } },
       movimientos: {
         orderBy: { fecha: "desc" },
-        include: { reversadoPor: { select: { id: true } } },
+        include: {
+          reversadoPor: { select: { id: true } },
+          movimientoCaja: { select: { id: true } },
+        },
       },
     },
   });
