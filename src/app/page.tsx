@@ -2,10 +2,10 @@ import Link from "next/link";
 import { Landmark } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { obtenerConfiguracion } from "@/server/services/configuracion.service";
+import { leerMarca } from "@/components/app-brand";
 
 export default async function Home() {
-  const configuracion = await obtenerConfiguracion();
+  const configuracion = await leerMarca();
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">

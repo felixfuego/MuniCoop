@@ -39,3 +39,10 @@ export function formatearPorcentaje(fraccion: unknown): string {
 export function contar(cantidad: number, singular: string, plural = `${singular}s`): string {
   return `${cantidad} ${cantidad === 1 ? singular : plural}`
 }
+
+/** 1572864 -> "1.5 MB" */
+export function formatearTamanio(bytes: number): string {
+  const unidades = ["bytes", "KB", "MB", "GB"]
+  const i = Math.min(unidades.length - 1, Math.floor(Math.log2(Math.max(1, bytes)) / 10))
+  return `${(bytes / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${unidades[i]}`
+}

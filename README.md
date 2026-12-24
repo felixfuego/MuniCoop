@@ -46,7 +46,7 @@ npx prisma migrate dev
 Sembrar datos de prueba:
 
 ```bash
-npx tsx prisma/seed.ts
+npx prisma db seed
 ```
 
 El seed crea usuarios de **backoffice** (solo para desarrollo), todos con contraseña `Cambiar123!`:
@@ -59,7 +59,15 @@ El seed crea usuarios de **backoffice** (solo para desarrollo), todos con contra
 | aprobador@municoop.hn | APROBADOR |
 | gerente@municoop.hn | GERENCIA |
 
-No hay usuario de portal de socios por defecto: se activa desde el backoffice (entrar como admin → abrir un socio → pestaña "Datos" → "Acceso al portal de socios").
+O, en vez del seed, ocho meses de operación de una cooperativa inventada (socios, préstamos al día y en mora, cajas cerradas, solicitudes pendientes). Solo funciona en una base sin socios:
+
+```bash
+npm run demo
+```
+
+Crea los mismos usuarios, más `analista2@municoop.hn`, y dos socios con portal: `socio@municoop.hn` y `socio2@municoop.hn`. La contraseña es `Cambiar123!` o la que pongas en `DEMO_PASSWORD`.
+
+Con el seed no hay usuario de portal de socios por defecto: se activa desde el backoffice (entrar como admin → abrir un socio → pestaña "Datos" → "Acceso al portal de socios").
 
 ## Desarrollo
 
@@ -117,26 +125,34 @@ npx playwright install --with-deps chromium
 - **Avisos:** pagos, depósitos, retiros, anulaciones, solicitudes y cuotas. El socio elige correo o WhatsApp; WhatsApp empieza apagado. Se guardan con la operación y se envían después: una falla del correo no detiene un cobro. Los temporales se reintentan; los últimos fallidos se ven en «Configuración».
 - **Acceso:** 5 intentos cada 15 minutos por cuenta. Las contraseñas temporales se cambian al entrar. Desactivar un usuario o restablecer su contraseña cierra sus sesiones.
 
-## Jobs programados
+## Tareas automáticas
 
-Endpoints protegidos por `JOB_SECRET` (header `x-job-secret`), pensados para dispararse por cron externo (ej. GitHub Actions scheduled workflow, cron del proveedor de hosting):
+En producción corren dentro de la aplicación, sin cron externo ([arranque.ts](src/server/arranque.ts)). La tabla `ejecuciones_tarea` asegura que cada una corra una sola vez por período, aunque haya varios servidores. Si el servidor estuvo apagado, corre al encender; si falla, se repite cada 15 minutos, hasta 5 veces. El estado se ve en «Configuración» y los errores también en el panel del administrador. `TAREAS_AUTOMATICAS=false` las apaga. Con `npm run dev` no corren.
 
-| Endpoint | Frecuencia sugerida | Qué hace |
+| Tarea | Cuándo (hora de Honduras) | Qué hace |
 |---|---|---|
-| `POST /api/jobs/acumular-interes` | Mensual, a inicio de mes | Paga el interés del último mes terminado (hora de Honduras) en ahorros y aportaciones. Se puede repetir sin riesgo: cada cuenta recibe cada mes una sola vez, y si alguna falló, la siguiente corrida la completa |
-| `POST /api/jobs/actualizar-mora` | Diaria, de madrugada | Marca las cuotas vencidas y los préstamos en mora. El monto de la mora no depende de esta tarea: se calcula al cobrar |
-| `POST /api/jobs/notificar-cuotas` | Diaria | Avisa a los socios las cuotas que vencen en 3 días o menos y las vencidas en la última semana, una sola vez cada una |
-| `POST /api/jobs/enviar-avisos` | Cada 5 minutos | Reintenta los avisos que no salieron. Los demás se envían solos al momento |
+| Interés | Día 1 | Paga el interés del mes terminado. El mes que ya había terminado al instalar no se paga solo |
+| Mora | Cada día, medianoche | Marca las cuotas vencidas y los préstamos en mora. El monto de la mora se calcula al cobrar |
+| Respaldo | Cada día, 2 a. m. | Copia completa en `RESPALDOS_DIR`. Conserva las últimas `RESPALDOS_CONSERVAR` (14) |
+| Avisos de cuotas | Cada día, 8 a. m. | Cuotas que vencen en 3 días o menos y las vencidas en la última semana, una vez cada una |
+| Reintento de avisos | Cada 5 minutos | Los que no salieron al momento |
+
+Para correr una a mano, por ejemplo el interés del mes anterior a la instalación, hay endpoints protegidos por `JOB_SECRET`. Se pueden repetir sin riesgo:
 
 ```bash
-curl -X POST https://tu-dominio/api/jobs/notificar-cuotas -H "x-job-secret: $JOB_SECRET"
+curl -X POST https://tu-dominio/api/jobs/acumular-interes -H "x-job-secret: $JOB_SECRET"
 ```
 
-## Build de producción
+También `actualizar-mora`, `notificar-cuotas` y `enviar-avisos`.
+
+## Manual de usuario
+
+Está en la aplicación: «Manual» para el personal (cada rol ve lo suyo) y «Ayuda» en el portal. El texto vive en [src/lib/manual](src/lib/manual). Usa los nombres de la pantalla: al cambiar un botón o un menú hay que cambiarlo también ahí.
+
+## Producción
+
+Una sola imagen Docker aplica las migraciones, sirve la aplicación y corre las tareas y los respaldos. Los pasos, las variables y cómo restaurar un respaldo están en [DEPLOY_EASYPANEL.md](DEPLOY_EASYPANEL.md).
 
 ```bash
-npm run build
-npm run start
+docker build -t municoop .
 ```
-
-Para aplicar migraciones en producción usar `npx prisma migrate deploy` (no `migrate dev`).

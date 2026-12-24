@@ -1,3 +1,5 @@
+import type { EstadoTarea } from "@/generated/prisma/client";
+
 export type VarianteBadge =
   | "default"
   | "secondary"
@@ -44,6 +46,13 @@ export const ESTADOS_SOCIO: Record<string, InfoEstado> = {
   SUSPENDIDO: { etiqueta: "Suspendido", variante: "destructive" },
 };
 export const infoEstadoSocio = crearResolvedor(ESTADOS_SOCIO);
+
+export const ESTADOS_TAREA: Record<EstadoTarea, InfoEstado> = {
+  EN_CURSO: { etiqueta: "En curso", variante: "secondary" },
+  COMPLETADA: { etiqueta: "Al día", variante: "success" },
+  FALLIDA: { etiqueta: "Con error", variante: "destructive" },
+  OMITIDA: { etiqueta: "En espera", variante: "outline" },
+};
 
 export const TIPOS_MOVIMIENTO: Record<string, InfoEstado> = {
   DEPOSITO: { etiqueta: "Depósito", variante: "success" },

@@ -1,0 +1,21 @@
+node_modules
+.next
+.git
+.github
+.claude
+dist
+respaldos
+src/generated
+# Las claves llegan por variables del servidor, nunca dentro de la imagen.
+.env
+.env.*
+!.env.production
+tests
+e2e
+playwright-report
+test-results
+*.tsbuildinfo
+*.md
+Dockerfile
+docker-compose.yml
+.DS_Store

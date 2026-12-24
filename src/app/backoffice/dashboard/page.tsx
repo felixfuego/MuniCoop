@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { StaggerGrid, StaggerItem } from "@/components/motion/stagger-grid";
+import { contarTareasFallidas } from "@/server/services/tareas.service";
 import { obtenerResumenDashboard } from "@/server/services/dashboard.service";
 import { cn, formatearLempiras } from "@/lib/utils";
 
@@ -47,8 +48,11 @@ function TarjetaKpi({
 }
 
 export default async function DashboardPage() {
-  await requireStaff();
-  const resumen = await obtenerResumenDashboard();
+  const usuario = await requireStaff();
+  const [resumen, tareasFallidas] = await Promise.all([
+    obtenerResumenDashboard(),
+    usuario.rol === "ADMIN" ? contarTareasFallidas() : 0,
+  ]);
 
   const tarjetas = [
     { titulo: "Socios activos", valor: resumen.totalSocios.toString(), icon: Users, tono: "primary" as const },
@@ -79,8 +83,9 @@ export default async function DashboardPage() {
   ];
 
   const pendientes = [
-    { titulo: "Pendientes de aprobación", cantidad: resumen.prestamosEnAprobacion },
-    { titulo: "Solicitudes en línea por revisar", cantidad: resumen.solicitudesEnLinea },
+    { titulo: "Pendientes de aprobación", cantidad: resumen.prestamosEnAprobacion, href: "/backoffice/prestamos" },
+    { titulo: "Solicitudes en línea por revisar", cantidad: resumen.solicitudesEnLinea, href: "/backoffice/prestamos" },
+    { titulo: "Tareas automáticas con error", cantidad: tareasFallidas, href: "/backoffice/configuracion" },
   ].filter((t) => t.cantidad > 0);
 
   return (
@@ -99,7 +104,7 @@ export default async function DashboardPage() {
 
         {pendientes.map((t) => (
           <StaggerItem key={t.titulo}>
-            <Link href="/backoffice/prestamos">
+            <Link href={t.href}>
               <Card className="border-warning/40 transition-colors hover:bg-warning/5">
                 <CardContent className="flex items-center gap-4">
                   <div className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", TONOS.warning)}>

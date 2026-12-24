@@ -1,6 +1,13 @@
+import { connection } from "next/server";
 import { Landmark } from "lucide-react";
 import { obtenerConfiguracion } from "@/server/services/configuracion.service";
 import { cn } from "@/lib/utils";
+
+/** El nombre y el logo se leen en cada visita: al compilar no hay base de datos. */
+export async function leerMarca() {
+  await connection();
+  return obtenerConfiguracion();
+}
 
 export async function AppBrand({
   iconClassName,
@@ -9,7 +16,7 @@ export async function AppBrand({
   iconClassName?: string;
   textClassName?: string;
 }) {
-  const configuracion = await obtenerConfiguracion();
+  const configuracion = await leerMarca();
 
   return (
     <>
@@ -29,6 +36,6 @@ export async function AppBrand({
 }
 
 export async function obtenerNombreApp() {
-  const configuracion = await obtenerConfiguracion();
+  const configuracion = await leerMarca();
   return configuracion.nombreApp;
 }

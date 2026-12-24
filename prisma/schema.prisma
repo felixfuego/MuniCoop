@@ -777,3 +777,30 @@ model ConfiguracionApp {
 
   @@map("configuracion_app")
 }
+
+// ---------------------------------------------------------------------------
+// Tareas automáticas
+// ---------------------------------------------------------------------------
+
+enum EstadoTarea {
+  EN_CURSO
+  COMPLETADA
+  FALLIDA
+  /// No se ejecutó a propósito: el período empezó antes de instalar el sistema
+  OMITIDA
+}
+
+/// Cada tarea corre una vez por período ("AAAA-MM-DD" o "AAAA-MM"), aunque haya varios servidores.
+model EjecucionTarea {
+  id          String      @id @default(cuid())
+  tarea       String
+  periodo     String
+  estado      EstadoTarea @default(EN_CURSO)
+  intentos    Int         @default(1)
+  iniciadaEn  DateTime    @default(now())
+  terminadaEn DateTime?
+  error       String?
+
+  @@unique([tarea, periodo])
+  @@map("ejecuciones_tarea")
+}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Banknote,
+  BookOpen,
   ChartColumn,
   ClipboardCheck,
   LayoutDashboard,
@@ -41,6 +42,8 @@ const NAV_ADMIN = [
   { href: "/backoffice/configuracion", label: "Configuración", icon: Settings },
 ];
 
+const NAV_AYUDA = [{ href: "/backoffice/manual", label: "Manual", icon: BookOpen }];
+
 export function BackofficeNav({ rol }: { rol?: Rol }) {
   const pathname = usePathname();
   const items = [
@@ -49,6 +52,7 @@ export function BackofficeNav({ rol }: { rol?: Rol }) {
     ...(puedeSupervisarCaja(rol) ? NAV_SUPERVISION : []),
     ...(puedeVerReportes(rol) ? NAV_REPORTES : []),
     ...(rol === "ADMIN" ? NAV_ADMIN : []),
+    ...NAV_AYUDA,
   ];
 
   return (

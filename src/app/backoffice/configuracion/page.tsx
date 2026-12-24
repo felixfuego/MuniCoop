@@ -2,11 +2,14 @@ import { requireStaff } from "@/lib/auth/session";
 import { ConfiguracionForm } from "@/components/forms/configuracion-form";
 import { NivelesForm, TasaForm } from "@/components/forms/politicas-forms";
 import { puedeFirmarNivel } from "@/lib/prestamos/aprobacion";
-import { formatearFecha, formatearPorcentaje } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { ESTADOS_TAREA } from "@/lib/estados";
+import { formatearFecha, formatearFechaHora, formatearPorcentaje, formatearTamanio } from "@/lib/utils";
 import { obtenerConfiguracion } from "@/server/services/configuracion.service";
 import { listarTasas } from "@/server/services/interes.service";
 import { obtenerNivelesVigentes } from "@/server/services/nivelesAprobacion.service";
 import { resumenAvisos } from "@/server/services/avisos.service";
+import { estadoTareas } from "@/server/services/tareas.service";
 import { listarUsuarios } from "@/server/services/usuario.service";
 
 const CUENTAS = [
@@ -16,12 +19,13 @@ const CUENTAS = [
 
 export default async function ConfiguracionPage() {
   await requireStaff(["ADMIN"]);
-  const [configuracion, tasas, niveles, usuarios, avisos] = await Promise.all([
+  const [configuracion, tasas, niveles, usuarios, avisos, automaticas] = await Promise.all([
     obtenerConfiguracion(),
     listarTasas(),
     obtenerNivelesVigentes(),
     listarUsuarios(),
     resumenAvisos(),
+    estadoTareas(),
   ]);
   const vigente = (tipoCuenta: string) =>
     tasas.find((t) => t.tipoCuenta === tipoCuenta && t.vigenteHasta === null);
@@ -109,6 +113,48 @@ export default async function ConfiguracionPage() {
             </ul>
           </div>
         )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-medium">Tareas automáticas</h2>
+        <ul className="divide-y rounded-lg border">
+          {automaticas.tareas.map(({ tarea, nombre, cuando, ultima }) => (
+            <li key={tarea} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+              <div>
+                <p className="font-medium">{nombre}</p>
+                <p className="text-muted-foreground">
+                  {cuando}
+                  {ultima && ultima.estado !== "OMITIDA" && ` · última vez: ${formatearFechaHora(ultima.terminadaEn ?? ultima.iniciadaEn)}`}
+                </p>
+                {ultima?.estado === "FALLIDA" && <p className="text-destructive">{ultima.error}</p>}
+                {ultima?.estado === "OMITIDA" && (
+                  <p className="text-muted-foreground">
+                    Aún no paga: el mes {ultima.periodo} ya había terminado al instalar el sistema.
+                    Empieza con el siguiente.
+                  </p>
+                )}
+              </div>
+              {tarea === "respaldo" && !automaticas.respaldosConfigurados ? (
+                <Badge variant="warning">Sin configurar</Badge>
+              ) : (
+                <Badge variant={ultima ? ESTADOS_TAREA[ultima.estado].variante : "outline"}>
+                  {ultima ? ESTADOS_TAREA[ultima.estado].etiqueta : "Aún no corre"}
+                </Badge>
+              )}
+            </li>
+          ))}
+        </ul>
+        {automaticas.respaldos.length > 0 && (
+          <p className="text-sm">
+            Respaldos guardados: {automaticas.respaldos.length}. El último es del{" "}
+            {formatearFechaHora(automaticas.respaldos[0].fecha)} y pesa{" "}
+            {formatearTamanio(automaticas.respaldos[0].tamanio)}.
+          </p>
+        )}
+        <p className="text-sm text-muted-foreground">
+          Los respaldos quedan en este mismo servidor. Pide a quien lo administra que también guarde
+          copias fuera: si el servidor se pierde, estas se pierden con él.
+        </p>
       </section>
 
       <section className="space-y-3">

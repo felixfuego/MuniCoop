@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Banknote, LayoutDashboard, PiggyBank, UserRound } from "lucide-react";
+import { Banknote, CircleHelp, LayoutDashboard, PiggyBank, UserRound } from "lucide-react";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 
 const NAV_ITEMS = [
@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { href: "/portal/ahorros", label: "Ahorros", icon: PiggyBank },
   { href: "/portal/prestamos", label: "Préstamos", icon: Banknote },
   { href: "/portal/perfil", label: "Perfil", icon: UserRound },
+  { href: "/portal/ayuda", label: "Ayuda", icon: CircleHelp },
 ];
 
 export function PortalNav() {

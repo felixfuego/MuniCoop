@@ -40,3 +40,6 @@ jobs:
       - run: npm run test
 
       - run: npm run test:db
+
+      # Compila sin base de datos ni secretos, como en el servidor.
+      - run: docker build -t municoop .
