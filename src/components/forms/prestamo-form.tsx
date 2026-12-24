@@ -5,20 +5,28 @@ import { CondicionesPrestamo, type OpcionTipo } from "@/components/forms/condici
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useFormValues } from "@/hooks/use-form-values";
+import { solicitarPrestamoEnLineaAction } from "@/server/actions/portal.actions";
 import { crearSolicitudPrestamoAction } from "@/server/actions/prestamos.actions";
 
-export function PrestamoForm({ socioId, tipos }: { socioId: string; tipos: OpcionTipo[] }) {
-  const [state, formAction, isPending] = useActionState(crearSolicitudPrestamoAction, undefined);
+/** Sin `socioId` es la solicitud del portal: el socio sale de la sesión. */
+export function PrestamoForm({ socioId, tipos }: { socioId?: string; tipos: OpcionTipo[] }) {
+  const enLinea = socioId === undefined;
+  const [state, formAction, isPending] = useActionState(
+    enLinea ? solicitarPrestamoEnLineaAction : crearSolicitudPrestamoAction,
+    undefined,
+  );
   const { values, setValue, handleChange } = useFormValues({
     montoSolicitado: "",
     tipoPrestamoId: tipos[0]?.id ?? "",
     mesesAPagar: "",
+    destino: "",
   });
 
   return (
     <form action={formAction} className="max-w-2xl space-y-4">
-      <input type="hidden" name="socioId" value={socioId} />
+      {!enLinea && <input type="hidden" name="socioId" value={socioId} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">
           <Label htmlFor="montoSolicitado">Préstamo solicitado (L.)</Label>
@@ -41,6 +49,19 @@ export function PrestamoForm({ socioId, tipos }: { socioId: string; tipos: Opcio
           onTipo={(v) => setValue("tipoPrestamoId", v)}
           onMeses={(v) => setValue("mesesAPagar", v)}
         />
+        {enLinea && (
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="destino">¿Para qué es el préstamo?</Label>
+            <Textarea
+              id="destino"
+              name="destino"
+              maxLength={300}
+              value={values.destino}
+              onChange={handleChange}
+              required
+            />
+          </div>
+        )}
       </div>
       {state && "error" in state && <p className="text-sm text-destructive">{state.error}</p>}
       <Button type="submit" disabled={isPending}>

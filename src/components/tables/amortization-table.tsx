@@ -27,7 +27,14 @@ export interface FilaAmortizacion {
   moraPagada: unknown;
 }
 
-export function AmortizationTable({ cuotas }: { cuotas: FilaAmortizacion[] }) {
+export function AmortizationTable({
+  cuotas,
+  paraSocio,
+}: {
+  cuotas: FilaAmortizacion[];
+  /** En el portal, la cuota y el estado van primero: es lo que cabe en un teléfono. */
+  paraSocio?: boolean;
+}) {
   return (
     <div className="rounded-lg border">
       <Table>
@@ -35,12 +42,18 @@ export function AmortizationTable({ cuotas }: { cuotas: FilaAmortizacion[] }) {
           <TableRow>
             <TableHead>Cuota</TableHead>
             <TableHead>Fecha pago</TableHead>
+            {paraSocio && (
+              <>
+                <TableHead className="text-right">Cuota mensual</TableHead>
+                <TableHead>Estado</TableHead>
+              </>
+            )}
             <TableHead className="text-right">Abono a capital</TableHead>
             <TableHead className="text-right">Abono a interés</TableHead>
-            <TableHead className="text-right">Cuota mensual</TableHead>
+            {!paraSocio && <TableHead className="text-right">Cuota mensual</TableHead>}
             <TableHead className="text-right">Pagado</TableHead>
             <TableHead className="text-right">Saldo del préstamo</TableHead>
-            <TableHead>Estado</TableHead>
+            {!paraSocio && <TableHead>Estado</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -50,20 +63,28 @@ export function AmortizationTable({ cuotas }: { cuotas: FilaAmortizacion[] }) {
               cuota.estado === "PENDIENTE" && diasDeAtraso(cuota.fechaVencimiento, new Date()) > 0;
             const info = infoEstadoCuota(vencida ? "VENCIDA" : cuota.estado);
             const pagado = totalPagado(cuota);
+            const monto = (
+              <TableCell className="text-right font-medium">
+                {formatearLempiras(cuota.cuota)}
+              </TableCell>
+            );
+            const estado = (
+              <TableCell>
+                <Badge variant={info.variante}>{info.etiqueta}</Badge>
+              </TableCell>
+            );
             return (
               <TableRow key={cuota.id}>
                 <TableCell>{cuota.numeroCuota}</TableCell>
                 <TableCell>{formatearFecha(cuota.fechaVencimiento)}</TableCell>
+                {paraSocio && monto}
+                {paraSocio && estado}
                 <TableCell className="text-right">{formatearLempiras(cuota.abonoCapital)}</TableCell>
                 <TableCell className="text-right">{formatearLempiras(cuota.abonoInteres)}</TableCell>
-                <TableCell className="text-right font-medium">
-                  {formatearLempiras(cuota.cuota)}
-                </TableCell>
+                {!paraSocio && monto}
                 <TableCell className="text-right">{pagado > 0 ? formatearLempiras(pagado) : "—"}</TableCell>
                 <TableCell className="text-right">{formatearLempiras(cuota.saldoPendiente)}</TableCell>
-                <TableCell>
-                  <Badge variant={info.variante}>{info.etiqueta}</Badge>
-                </TableCell>
+                {!paraSocio && estado}
               </TableRow>
             );
           })}

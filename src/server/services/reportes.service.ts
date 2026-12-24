@@ -183,7 +183,7 @@ export async function obtenerAuditoria(
       // Sin usuario: una tarea automática, o el propio socio al cambiar su contraseña.
       persona: f.usuario
         ? `${f.usuario.nombre} ${f.usuario.apellido}`
-        : f.entidad === "Socio"
+        : f.entidad === "Socio" || f.accion.startsWith("SOCIO_")
           ? "El socio"
           : "Sistema",
       sobre: nombres.get(f.entidadId) ?? null,

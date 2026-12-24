@@ -1,7 +1,7 @@
 import { requireStaff } from "@/lib/auth/session";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Banknote, Download, FileText, PiggyBank, Plus, UserRound, Wallet } from "lucide-react";
+import { Banknote, Download, FileText, HeartHandshake, PiggyBank, Plus, UserRound, Wallet } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,14 +13,18 @@ import { TIPOS_DOCUMENTO } from "@/lib/documentos/constants";
 import { obtenerSocioPorId } from "@/server/services/socio.service";
 import { listarPrestamos } from "@/server/services/prestamo.service";
 import { cn, formatearFecha, formatearLempiras } from "@/lib/utils";
-import { infoEstadoPrestamo } from "@/lib/estados";
+import { AvisosForm } from "@/components/forms/avisos-form";
+import { BeneficiariosForm } from "@/components/forms/beneficiarios-form";
+import { EstadoSocioForm } from "@/components/forms/estado-socio-form";
+import { guardarAvisosSocioAction } from "@/server/actions/socios.actions";
+import { infoEstadoPrestamo, infoEstadoSocio } from "@/lib/estados";
 
 export default async function SocioDetallePage({
   params,
 }: {
   params: Promise<{ socioId: string }>;
 }) {
-  await requireStaff();
+  const usuario = await requireStaff();
   const { socioId } = await params;
   const socio = await obtenerSocioPorId(socioId);
 
@@ -29,6 +33,7 @@ export default async function SocioDetallePage({
   }
 
   const prestamos = await listarPrestamos({ socioId: socio.id });
+  const activo = socio.estado === "ACTIVO";
 
   return (
     <div className="space-y-6">
@@ -38,6 +43,15 @@ export default async function SocioDetallePage({
           <h1 className="text-2xl font-semibold">
             {socio.nombres} {socio.apellidos}
           </h1>
+          {!activo && (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant={infoEstadoSocio(socio.estado).variante}>
+                {infoEstadoSocio(socio.estado).etiqueta}
+              </Badge>
+              {socio.estadoDesde && `Desde el ${formatearFecha(socio.estadoDesde)}.`}{" "}
+              {socio.motivoEstado}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <p className="w-full text-xs text-muted-foreground">Estado de cuenta</p>
@@ -62,6 +76,9 @@ export default async function SocioDetallePage({
           <TabsTrigger value="documentos">
             <FileText /> Documentos
           </TabsTrigger>
+          <TabsTrigger value="beneficiarios">
+            <HeartHandshake /> Beneficiarios
+          </TabsTrigger>
           <TabsTrigger value="ahorros">
             <PiggyBank /> Ahorros
           </TabsTrigger>
@@ -83,7 +100,21 @@ export default async function SocioDetallePage({
               direccion: socio.direccion,
             }}
           />
-          <ActivarPortalForm socioId={socio.id} emailPortalActual={socio.emailPortal} />
+          <div className="grid max-w-3xl items-start gap-4 sm:grid-cols-2">
+            {activo && (
+              <ActivarPortalForm socioId={socio.id} emailPortalActual={socio.emailPortal} />
+            )}
+            <AvisosForm
+              action={guardarAvisosSocioAction}
+              socioId={socio.id}
+              correo={socio.emailPortal}
+              telefono={`+${socio.telefonoCodigoPais} ${socio.telefonoNumero}`}
+              valores={{ avisosCorreo: socio.avisosCorreo, avisosWhatsapp: socio.avisosWhatsapp }}
+            />
+            {(usuario.rol === "ADMIN" || usuario.rol === "GERENCIA") && (
+              <EstadoSocioForm key={socio.estado} socioId={socio.id} estado={socio.estado} />
+            )}
+          </div>
         </TabsContent>
 
         <TabsContent value="documentos" className="pt-6">
@@ -98,6 +129,24 @@ export default async function SocioDetallePage({
               />
             ))}
           </div>
+        </TabsContent>
+
+        <TabsContent value="beneficiarios" className="space-y-4 pt-6">
+          <p className="text-muted-foreground">
+            Quién recibe los ahorros y aportaciones si el socio fallece. Guarda también el documento
+            firmado.
+          </p>
+          <BeneficiariosForm
+            key={socio.beneficiarios.map((b) => b.id).join()}
+            socioId={socio.id}
+            iniciales={socio.beneficiarios.map((b) => ({
+              nombre: b.nombre,
+              parentesco: b.parentesco,
+              dni: b.dni ?? "",
+              telefono: b.telefono ?? "",
+              porcentaje: b.porcentaje.toString(),
+            }))}
+          />
         </TabsContent>
 
         <TabsContent value="ahorros" className="pt-6">
@@ -148,13 +197,15 @@ export default async function SocioDetallePage({
         </TabsContent>
 
         <TabsContent value="prestamos" className="space-y-4 pt-6">
-          <Link
-            href={`/backoffice/prestamos/nuevo?socioId=${socio.id}`}
-            className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
-          >
-            <Plus className="size-4" />
-            Solicitar préstamo
-          </Link>
+          {activo && (
+            <Link
+              href={`/backoffice/prestamos/nuevo?socioId=${socio.id}`}
+              className={cn(buttonVariants({ size: "sm" }), "gap-1.5")}
+            >
+              <Plus className="size-4" />
+              Solicitar préstamo
+            </Link>
+          )}
           <div className="space-y-2">
             {prestamos.map((p) => {
               const info = infoEstadoPrestamo(p.estado);
@@ -177,6 +228,26 @@ export default async function SocioDetallePage({
               </div>
             )}
           </div>
+          {socio.avalesOtorgados.length > 0 && (
+            <div className="space-y-2">
+              <h2 className="text-lg font-medium">Es aval de</h2>
+              {socio.avalesOtorgados.map(({ id, prestamo: p }) => (
+                <Link
+                  key={id}
+                  href={`/backoffice/prestamos/${p.id}`}
+                  className="flex items-center justify-between rounded-lg border p-3 text-sm hover:bg-muted"
+                >
+                  <span>{formatearLempiras(p.montoSolicitado)}</span>
+                  <span className="text-muted-foreground">
+                    {p.socio.nombres} {p.socio.apellidos}
+                  </span>
+                  <Badge variant={infoEstadoPrestamo(p.estado).variante}>
+                    {infoEstadoPrestamo(p.estado).etiqueta}
+                  </Badge>
+                </Link>
+              ))}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </div>

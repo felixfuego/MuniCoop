@@ -10,7 +10,9 @@ export async function obtenerEstadoCuentaSocio(socioId: string) {
       cuentaAportacion: {
         include: { movimientos: { orderBy: { fecha: "asc" } } },
       },
+      // Solo los entregados: una solicitud no es parte de la cuenta.
       prestamos: {
+        where: { fechaDesembolso: { not: null } },
         include: { cuotas: { orderBy: { numeroCuota: "asc" } } },
         orderBy: { createdAt: "desc" },
       },

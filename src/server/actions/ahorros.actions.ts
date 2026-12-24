@@ -28,6 +28,7 @@ const ERRORES_MOVIMIENTO: Record<string, string> = {
   ...ERRORES_CAJA,
   SALDO_INSUFICIENTE: "Saldo insuficiente para el retiro.",
   CUENTA_INACTIVA: "La cuenta no está activa.",
+  SOCIO_NO_ACTIVO: "El socio está suspendido: se le puede recibir dinero, pero no entregar.",
 };
 
 async function registrar(

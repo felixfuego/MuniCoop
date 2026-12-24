@@ -11,6 +11,11 @@ import {
 } from "@/components/forms/aprobacion-prestamo-form";
 import { AbonoCapitalForm } from "@/components/forms/abono-capital-form";
 import { RefinanciamientoForm } from "@/components/forms/refinanciamiento-form";
+import {
+  AgregarAvalForm,
+  QuitarAvalForm,
+  RevisarSolicitudForm,
+} from "@/components/forms/solicitud-forms";
 import { StaggerGrid, StaggerItem } from "@/components/motion/stagger-grid";
 import { requireStaff } from "@/lib/auth/session";
 import { MENSAJE_SIN_PERMISO } from "@/lib/prestamos/aprobacion";
@@ -19,6 +24,7 @@ import { CargosForm, CobroForm } from "@/components/forms/cobro-form";
 import { PagosTable } from "@/components/tables/pagos-table";
 import { AvisoCaja } from "@/components/aviso-caja";
 import { esDeCaja, puedeAnular } from "@/lib/auth/permisos";
+import { avalesAbiertos } from "@/server/services/aval.service";
 import { situacionCaja } from "@/server/services/caja.service";
 import { cargosPendientes, obtenerDeuda } from "@/server/services/cobro.service";
 import { aOpcionTipo, listarTiposPrestamo } from "@/server/services/tipoPrestamo.service";
@@ -64,6 +70,8 @@ export default async function PrestamoDetallePage({
   );
   const esRefinanciamiento = prestamo.prestamoOrigen !== null;
   const esCaja = esDeCaja(usuario.rol);
+  const tramita = usuario.rol === "ADMIN" || usuario.rol === "ANALISTA_CREDITO";
+  const puedeCambiarAvales = tramita && avalesAbiertos(prestamo);
   const refinanciamientoVigente = prestamo.refinanciamientos.find(
     (r) => r.estado !== "RECHAZADO" && r.estado !== "CANCELADO",
   );
@@ -178,59 +186,123 @@ export default async function PrestamoDetallePage({
 
       <Separator />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Aprobación</h2>
-        <div className="rounded-lg border p-4">
-          {prestamo.aprobaciones.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aún no hay decisiones registradas.</p>
-          ) : (
-            <ul className="space-y-2">
-              {prestamo.aprobaciones.map((a) => (
-                <li key={a.id} className="flex items-center justify-between text-sm">
+      {prestamo.enLinea && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">Solicitud en línea</h2>
+          <p className="text-sm">
+            <span className="text-muted-foreground">Destino:</span> {prestamo.destino}
+          </p>
+          {prestamo.estado === "SOLICITADO" &&
+            (tramita ? (
+              <>
+                <RevisarSolicitudForm prestamoId={prestamo.id} />
+                <p className="text-sm text-muted-foreground">
+                  Quien la envía a aprobación cuenta como solicitante: no puede aprobarla ni entregar
+                  el dinero.
+                </p>
+              </>
+            ) : (
+              <p className="rounded-lg bg-muted p-3 text-sm">
+                Falta que un analista de crédito la revise.
+              </p>
+            ))}
+        </section>
+      )}
+
+      {(prestamo.avalesRequeridos > 0 || prestamo.avales.length > 0 || puedeCambiarAvales) && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">Avales</h2>
+          {prestamo.avales.length < prestamo.avalesRequeridos && (
+            <p className="text-sm">
+              Tiene {prestamo.avales.length} de {prestamo.avalesRequeridos}. No se puede aprobar
+              hasta completarlos.
+            </p>
+          )}
+          {prestamo.avales.length > 0 && (
+            <ul className="divide-y rounded-lg border">
+              {prestamo.avales.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
                   <span>
-                    Nivel {a.nivel} · {a.usuario.nombre} {a.usuario.apellido} ({a.usuario.rol})
-                    {a.comentario && <span className="text-muted-foreground"> — {a.comentario}</span>}
+                    {a.socioId ? (
+                      <Link
+                        href={`/backoffice/socios/${a.socioId}`}
+                        className="underline underline-offset-4"
+                      >
+                        {a.nombre}
+                      </Link>
+                    ) : (
+                      a.nombre
+                    )}
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · {a.dni} · {a.telefono}
+                      {a.socioId && " · Socio"}
+                    </span>
                   </span>
-                  <span className="flex items-center gap-2">
-                    <Badge variant={infoDecisionAprobacion(a.decision).variante}>
-                      {infoDecisionAprobacion(a.decision).etiqueta}
-                    </Badge>
-                    <span className="text-muted-foreground">{formatearFecha(a.fecha)}</span>
-                  </span>
+                  {puedeCambiarAvales && <QuitarAvalForm avalId={a.id} nombre={a.nombre} />}
                 </li>
               ))}
             </ul>
           )}
-        </div>
+          {puedeCambiarAvales && <AgregarAvalForm prestamoId={prestamo.id} />}
+        </section>
+      )}
 
-        {prestamo.estado === "EN_APROBACION" && (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Nivel actual pendiente: {prestamo.nivelAprobacionActual} de{" "}
-              {prestamo.nivelAprobacionRequerido}
-            </p>
-            {impedimento ? (
-              <p className="rounded-lg bg-muted p-3 text-sm">{MENSAJE_SIN_PERMISO[impedimento]}</p>
+      {prestamo.estado !== "SOLICITADO" && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">Aprobación</h2>
+          <div className="rounded-lg border p-4">
+            {prestamo.aprobaciones.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Aún no hay decisiones registradas.</p>
             ) : (
-              <AprobacionPrestamoForm prestamoId={prestamo.id} />
+              <ul className="space-y-2">
+                {prestamo.aprobaciones.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between text-sm">
+                    <span>
+                      Nivel {a.nivel} · {a.usuario.nombre} {a.usuario.apellido} ({a.usuario.rol})
+                      {a.comentario && <span className="text-muted-foreground"> — {a.comentario}</span>}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <Badge variant={infoDecisionAprobacion(a.decision).variante}>
+                        {infoDecisionAprobacion(a.decision).etiqueta}
+                      </Badge>
+                      <span className="text-muted-foreground">{formatearFecha(a.fecha)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
-          </>
-        )}
+          </div>
 
-        {prestamo.estado === "APROBADO" &&
-          (!esCaja || impedimento ? (
-            <p className="rounded-lg bg-muted p-3 text-sm">
-              {esCaja && impedimento
-                ? MENSAJE_SIN_PERMISO[impedimento]
-                : "Aprobado. Falta que caja o un administrador lo complete."}
-            </p>
-          ) : (
-            <DesembolsoForm prestamoId={prestamo.id} esRefinanciamiento={esRefinanciamiento} />
-          ))}
+          {prestamo.estado === "EN_APROBACION" && (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Nivel actual pendiente: {prestamo.nivelAprobacionActual} de{" "}
+                {prestamo.nivelAprobacionRequerido}
+              </p>
+              {impedimento ? (
+                <p className="rounded-lg bg-muted p-3 text-sm">{MENSAJE_SIN_PERMISO[impedimento]}</p>
+              ) : (
+                <AprobacionPrestamoForm prestamoId={prestamo.id} />
+              )}
+            </>
+          )}
 
-        {(prestamo.estado === "EN_APROBACION" || prestamo.estado === "APROBADO") &&
-          usuario.rol !== "CAJERO" && <CancelarPrestamoForm prestamoId={prestamo.id} />}
-      </section>
+          {prestamo.estado === "APROBADO" &&
+            (!esCaja || impedimento ? (
+              <p className="rounded-lg bg-muted p-3 text-sm">
+                {esCaja && impedimento
+                  ? MENSAJE_SIN_PERMISO[impedimento]
+                  : "Aprobado. Falta que caja o un administrador lo complete."}
+              </p>
+            ) : (
+              <DesembolsoForm prestamoId={prestamo.id} esRefinanciamiento={esRefinanciamiento} />
+            ))}
+
+          {(prestamo.estado === "EN_APROBACION" || prestamo.estado === "APROBADO") &&
+            usuario.rol !== "CAJERO" && <CancelarPrestamoForm prestamoId={prestamo.id} />}
+        </section>
+      )}
 
       {(deuda || cargos.greaterThan(0) || prestamo.pagos.length > 0) && (
         <>

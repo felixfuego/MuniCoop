@@ -37,7 +37,7 @@ export function puedeFirmarNivel(
 }
 
 interface PrestamoEnTramite {
-  solicitadoPorId: string;
+  solicitadoPorId: string | null;
   aprobaciones: { usuarioId: string }[];
 }
 

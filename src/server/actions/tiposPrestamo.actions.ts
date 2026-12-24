@@ -26,6 +26,7 @@ const schema = z.object({
   comisionDesembolso: z.literal("0").transform(() => 0).or(montoSchema),
   tasaMoraMensual: porcentajeSchema("Mora mensual"),
   diasGracia: entero("Días de gracia", 0, 90),
+  avalesRequeridos: entero("Avales necesarios", 0, 5),
   activo: z.enum(["true", "false"]).transform((v) => v === "true"),
 });
 

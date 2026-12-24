@@ -26,7 +26,7 @@ export default async function PortalAhorrosPage() {
             {formatearLempiras(cuentaAhorro?.saldo ?? 0)}
           </p>
         </div>
-        <MovimientosTable movimientos={cuentaAhorro?.movimientos ?? []} />
+        <MovimientosTable movimientos={cuentaAhorro?.movimientos ?? []} paraSocio />
       </section>
 
       <section className="space-y-3">
@@ -36,7 +36,7 @@ export default async function PortalAhorrosPage() {
             {formatearLempiras(cuentaAportacion?.saldo ?? 0)}
           </p>
         </div>
-        <MovimientosTable movimientos={cuentaAportacion?.movimientos ?? []} />
+        <MovimientosTable movimientos={cuentaAportacion?.movimientos ?? []} paraSocio />
       </section>
     </div>
   );

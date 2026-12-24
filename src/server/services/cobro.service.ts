@@ -3,6 +3,7 @@ import { Prisma, type MetodoPago } from "@/generated/prisma/client";
 import { calcularMaximoAbono } from "@/lib/amortizacion/engine";
 import { calcularDeuda, repartirPago } from "@/lib/cobro/engine";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { encolarAviso, transaccionConAvisos } from "@/server/services/avisos.service";
 import { etiquetaSocio, registrarEnCaja, reversarEnCaja } from "@/server/services/caja.service";
 import {
   aCuotaCalculada,
@@ -36,7 +37,7 @@ function condicionesMora(prestamo: { tasaMoraMensual: Prisma.Decimal; diasGracia
   };
 }
 
-/** Anota en la caja de quien cobró un pago recién registrado. */
+/** Anota en la caja de quien cobró un pago recién registrado y avisa al socio. */
 export async function anotarPagoEnCaja(
   tx: Prisma.TransactionClient,
   pago: {
@@ -55,6 +56,11 @@ export async function anotarPagoEnCaja(
     monto: pago.monto,
     concepto: `Recibo ${pago.numeroRecibo} · ${await etiquetaSocio(tx, socioId)}`,
     pagoId: pago.id,
+  });
+  await encolarAviso(tx, {
+    socioId,
+    sobre: pago.id,
+    hecho: { tipo: "PAGO_RECIBIDO", monto: pago.monto, recibo: pago.numeroRecibo },
   });
 }
 
@@ -80,7 +86,7 @@ export async function obtenerDeuda(prestamoId: string, fecha = new Date()) {
 export async function registrarPago(args: DatosPago & { monto: number; fecha?: Date }) {
   const fecha = args.fecha ?? new Date();
 
-  return db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
     if (prestamo.estado !== "ACTIVO" && prestamo.estado !== "EN_MORA") {
@@ -169,7 +175,7 @@ export async function registrarPago(args: DatosPago & { monto: number; fecha?: D
 
 /** Gastos y comisión de un refinanciamiento: no hay desembolso del cual descontarlos. */
 export async function registrarCargosRefinanciamiento(args: DatosPago) {
-  return db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({
       where: { id: args.prestamoId },
@@ -229,7 +235,7 @@ export async function anularPago(args: { pagoId: string; usuarioId: string; moti
     select: { prestamoId: true },
   });
 
-  return db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await bloquearPrestamo(tx, prestamoId);
     const pago = await tx.pago.findUniqueOrThrow({
       where: { id: args.pagoId },
@@ -261,6 +267,11 @@ export async function anularPago(args: { pagoId: string; usuarioId: string; moti
       original: { pagoId: pago.id },
       usuarioId: args.usuarioId,
       motivo: args.motivo,
+    });
+    await encolarAviso(tx, {
+      socioId: pago.prestamo.socioId,
+      sobre: pago.id,
+      hecho: { tipo: "PAGO_ANULADO", monto: pago.monto, recibo: pago.numeroRecibo },
     });
     await registrarAuditoria(tx, {
       usuarioId: args.usuarioId,

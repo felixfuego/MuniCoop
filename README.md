@@ -26,7 +26,8 @@ Copiá `.env.example` a `.env` y completá las variables:
 | `DATABASE_URL` | Cadena de conexión a PostgreSQL. Con el `docker-compose.yml` incluido: `postgres://municoop:municoop@localhost:5432/municoop` |
 | `AUTH_SECRET` | Secreto de NextAuth. Generar con `npx auth secret` |
 | `JOB_SECRET` | Secreto para proteger los endpoints `api/jobs/*`. Generar con `openssl rand -hex 24` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor SMTP para notificar a socios por email (préstamo aprobado/rechazado/desembolsado, cuota próxima a vencer). Si no se configuran, el envío falla en silencio y solo queda un error en el log — no bloquea la operación de negocio |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor de correo para los avisos a socios. Sin `SMTP_HOST` y `SMTP_PORT` no se envían correos |
+| `WHATSAPP_API_URL`, `WHATSAPP_API_KEY`, `WHATSAPP_SESSION` | Gateway OpenWA para los avisos por WhatsApp. `WHATSAPP_SESSION` es el id de la sesión, no su nombre. Sin las tres no se envía nada por WhatsApp |
 
 ## Base de datos
 
@@ -109,17 +110,23 @@ npx playwright install --with-deps chromium
 - **Niveles de aprobación:** de 1 a 3, por monto, en «Configuración». Una solicitud en trámite sigue con los niveles que había al presentarla.
 - **Cartera en riesgo:** capital por cobrar de los préstamos con más de 30 días de atraso. Cada préstamo cuenta completo en el rango de su cuota más atrasada.
 - **Reportes y auditoría:** los ven administración y gerencia. Los cobros anulados se listan, pero no suman. Los refinanciamientos no cuentan como préstamos nuevos.
+- **Solicitud en línea:** el socio pide el préstamo en el portal y un analista o administrador la envía a aprobación o la rechaza. Quien la envía cuenta como solicitante. Una a la vez y máximo 3 por día; el socio puede retirarla mientras nadie la revise.
+- **Avales:** cada tipo de préstamo dice cuántos necesita. Sin ellos no se aprueba, y no cambian después de la primera firma. El aval puede no ser socio.
+- **Beneficiarios:** los registra la cooperativa y deben sumar 100 %. El socio los ve en el portal.
+- **Estado del socio:** lo cambian administración y gerencia, con motivo. Suspendido: no entra al portal, no retira ni recibe préstamos, pero paga, deposita y gana interés. De baja: exige cuentas en cero, sin préstamos y sin avalar a nadie. Ambos se pueden revertir.
+- **Avisos:** pagos, depósitos, retiros, anulaciones, solicitudes y cuotas. El socio elige correo o WhatsApp; WhatsApp empieza apagado. Se guardan con la operación y se envían después: una falla del correo no detiene un cobro. Los temporales se reintentan; los últimos fallidos se ven en «Configuración».
 - **Acceso:** 5 intentos cada 15 minutos por cuenta. Las contraseñas temporales se cambian al entrar. Desactivar un usuario o restablecer su contraseña cierra sus sesiones.
 
 ## Jobs programados
 
-Dos endpoints protegidos por `JOB_SECRET` (header `x-job-secret`), pensados para dispararse por cron externo (ej. GitHub Actions scheduled workflow, cron del proveedor de hosting):
+Endpoints protegidos por `JOB_SECRET` (header `x-job-secret`), pensados para dispararse por cron externo (ej. GitHub Actions scheduled workflow, cron del proveedor de hosting):
 
 | Endpoint | Frecuencia sugerida | Qué hace |
 |---|---|---|
 | `POST /api/jobs/acumular-interes` | Mensual, a inicio de mes | Paga el interés del último mes terminado (hora de Honduras) en ahorros y aportaciones. Se puede repetir sin riesgo: cada cuenta recibe cada mes una sola vez, y si alguna falló, la siguiente corrida la completa |
 | `POST /api/jobs/actualizar-mora` | Diaria, de madrugada | Marca las cuotas vencidas y los préstamos en mora. El monto de la mora no depende de esta tarea: se calcula al cobrar |
-| `POST /api/jobs/notificar-cuotas` | Diaria | Envía un email a los socios con cuotas de préstamo que vencen en los próximos 3 días |
+| `POST /api/jobs/notificar-cuotas` | Diaria | Avisa a los socios las cuotas que vencen en 3 días o menos y las vencidas en la última semana, una sola vez cada una |
+| `POST /api/jobs/enviar-avisos` | Cada 5 minutos | Reintenta los avisos que no salieron. Los demás se envían solos al momento |
 
 ```bash
 curl -X POST https://tu-dominio/api/jobs/notificar-cuotas -H "x-job-secret: $JOB_SECRET"

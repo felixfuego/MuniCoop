@@ -1,4 +1,6 @@
 import { requireSocio } from "@/lib/auth/session";
+import { AvisosForm } from "@/components/forms/avisos-form";
+import { guardarMisAvisosAction } from "@/server/actions/portal.actions";
 import { obtenerSocioPorId } from "@/server/services/socio.service";
 
 export default async function PortalPerfilPage() {
@@ -30,9 +32,32 @@ export default async function PortalPerfilPage() {
           </div>
         ))}
       </dl>
+      <section className="max-w-md space-y-3">
+        <h2 className="text-lg font-medium">Beneficiarios</h2>
+        {datos.beneficiarios.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No tienes beneficiarios registrados.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {datos.beneficiarios.map((b) => (
+              <li key={b.id} className="flex justify-between px-4 py-3 text-sm">
+                <span>
+                  {b.nombre} <span className="text-muted-foreground">({b.parentesco})</span>
+                </span>
+                <span>{b.porcentaje.toString()}%</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <p className="text-sm text-muted-foreground">
-        Para actualizar tus datos, visita cualquier agencia de la cooperativa.
+        Para actualizar tus datos o beneficiarios, visita cualquier agencia de la cooperativa.
       </p>
+      <AvisosForm
+        action={guardarMisAvisosAction}
+        correo={datos.emailPortal}
+        telefono={`+${datos.telefonoCodigoPais} ${datos.telefonoNumero}`}
+        valores={{ avisosCorreo: datos.avisosCorreo, avisosWhatsapp: datos.avisosWhatsapp }}
+      />
     </div>
   );
 }

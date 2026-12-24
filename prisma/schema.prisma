@@ -96,6 +96,12 @@ model Socio {
   /// Sube al cambiar o restablecer la contraseña: cierra las sesiones abiertas
   sesionVersion       Int         @default(0)
   estado              EstadoSocio @default(ACTIVO)
+  /// Por qué está suspendido o de baja, y desde cuándo
+  motivoEstado        String?
+  estadoDesde         DateTime?
+  /// Avisos que el socio quiere recibir
+  avisosCorreo        Boolean     @default(true)
+  avisosWhatsapp      Boolean     @default(false)
   fechaIngreso        DateTime    @default(now())
   registradoPorId     String?
   registradoPor       Usuario?    @relation("SocioRegistradoPor", fields: [registradoPorId], references: [id])
@@ -108,6 +114,9 @@ model Socio {
   cuentaAhorro          CuentaAhorro?
   cuentaAportacion      CuentaAportacion?
   prestamos             Prestamo[]
+  beneficiarios         Beneficiario[]
+  avalesOtorgados       Aval[]
+  avisos                Aviso[]
 
   @@map("socios")
 }
@@ -140,6 +149,22 @@ model ReferenciaPersonal {
   createdAt  DateTime @default(now())
 
   @@map("referencias_personales")
+}
+
+/// Quién recibe los ahorros y aportaciones si el socio fallece. Los porcentajes suman 100.
+model Beneficiario {
+  id         String   @id @default(cuid())
+  socioId    String
+  socio      Socio    @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  nombre     String
+  dni        String?
+  parentesco String
+  telefono   String?
+  porcentaje Decimal  @db.Decimal(5, 2)
+  createdAt  DateTime @default(now())
+
+  @@index([socioId])
+  @@map("beneficiarios")
 }
 
 enum TipoDocumento {
@@ -307,6 +332,8 @@ model TipoPrestamo {
   tasaMoraMensual                 Decimal       @db.Decimal(6, 4)
   /// Días de atraso que no generan mora
   diasGracia                      Int
+  /// Cuántos avales hacen falta para aprobar
+  avalesRequeridos                Int           @default(0)
   activo                          Boolean       @default(true)
   createdAt                       DateTime      @default(now())
   updatedAt                       DateTime      @updatedAt
@@ -339,8 +366,9 @@ model Prestamo {
   id                String   @id @default(cuid())
   socioId           String
   socio             Socio    @relation(fields: [socioId], references: [id])
-  solicitadoPorId   String
-  solicitadoPor     Usuario  @relation("PrestamoSolicitadoPor", fields: [solicitadoPorId], references: [id])
+  /// Quien registró o tramitó la solicitud; null mientras una solicitud en línea espera revisión
+  solicitadoPorId   String?
+  solicitadoPor     Usuario? @relation("PrestamoSolicitadoPor", fields: [solicitadoPorId], references: [id], onDelete: Restrict)
   aprobadoPorId     String?
   aprobadoPor       Usuario? @relation("PrestamoAprobadoPor", fields: [aprobadoPorId], references: [id])
   desembolsadoPorId String?
@@ -375,6 +403,12 @@ model Prestamo {
   tasaMoraMensual Decimal       @default(0) @db.Decimal(6, 4)
   diasGracia      Int           @default(0)
 
+  avalesRequeridos Int     @default(0)
+  /// La pidió el socio desde el portal
+  enLinea          Boolean @default(false)
+  /// Para qué es el préstamo, en palabras del socio
+  destino          String?
+
   nivelAprobacionRequerido Int @default(1)
   nivelAprobacionActual    Int @default(1)
 
@@ -386,12 +420,31 @@ model Prestamo {
   pagos                  Pago[]
   abonosCapital          AbonoCapital[]
   aprobaciones           AprobacionPrestamo[]
+  avales                 Aval[]
   refinanciamientoOrigen Refinanciamiento?    @relation("RefinanciamientoOrigen")
   refinanciamientoNuevo  Refinanciamiento?    @relation("RefinanciamientoNuevo")
   desembolsoCaja         MovimientoCaja?
 
   @@index([prestamoOrigenId])
   @@map("prestamos")
+}
+
+/// Persona que responde por el préstamo. Puede ser otro socio.
+model Aval {
+  id         String   @id @default(cuid())
+  prestamoId String
+  prestamo   Prestamo @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
+  /// Si el DNI es de un socio
+  socioId    String?
+  socio      Socio?   @relation(fields: [socioId], references: [id])
+  nombre     String
+  dni        String
+  telefono   String
+  createdAt  DateTime @default(now())
+
+  @@unique([prestamoId, dni])
+  @@index([socioId])
+  @@map("avales")
 }
 
 model ConfiguracionNivelesAprobacion {
@@ -653,6 +706,44 @@ model MovimientoCaja {
 
   @@index([cajaId])
   @@map("movimientos_caja")
+}
+
+// ---------------------------------------------------------------------------
+// Avisos a los socios
+// ---------------------------------------------------------------------------
+
+enum CanalAviso {
+  CORREO
+  WHATSAPP
+}
+
+enum EstadoAviso {
+  PENDIENTE
+  ENVIANDO
+  ENVIADO
+  FALLIDO
+}
+
+/// Mensaje por enviar. Se guarda junto con la operación que lo origina y se envía después.
+model Aviso {
+  id             String      @id @default(cuid())
+  /// Qué ocurrió y por qué canal: impide avisar dos veces lo mismo
+  clave          String      @unique
+  socioId        String
+  socio          Socio       @relation(fields: [socioId], references: [id], onDelete: Cascade)
+  canal          CanalAviso
+  destino        String
+  asunto         String
+  texto          String
+  estado         EstadoAviso @default(PENDIENTE)
+  intentos       Int         @default(0)
+  proximoIntento DateTime    @default(now())
+  error          String?
+  enviadoEn      DateTime?
+  createdAt      DateTime    @default(now())
+
+  @@index([estado, proximoIntento])
+  @@map("avisos")
 }
 
 // ---------------------------------------------------------------------------

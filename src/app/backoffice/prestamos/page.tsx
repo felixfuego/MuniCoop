@@ -5,6 +5,7 @@ import {
   listarPrestamos,
   listarPendientesDeAprobacionPara,
 } from "@/server/services/prestamo.service";
+import { listarSolicitudesPorRevisar } from "@/server/services/solicitudes.service";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -19,9 +20,10 @@ import { infoEstadoPrestamo } from "@/lib/estados";
 
 export default async function PrestamosPage() {
   const usuario = await requireStaff();
-  const [pendientes, prestamos] = await Promise.all([
+  const [pendientes, prestamos, solicitudes] = await Promise.all([
     listarPendientesDeAprobacionPara(usuario.id),
     listarPrestamos(),
+    listarSolicitudesPorRevisar(),
   ]);
 
   return (
@@ -30,6 +32,40 @@ export default async function PrestamosPage() {
         <h1 className="text-2xl font-semibold">Préstamos</h1>
         <p className="text-muted-foreground">{prestamos.length} registrados</p>
       </div>
+
+      {solicitudes.length > 0 && (
+        <div className="space-y-3">
+          <h2 className="text-lg font-medium">Solicitudes en línea por revisar</h2>
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Socio</TableHead>
+                  <TableHead>Solicitado</TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead className="text-right">Monto</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {solicitudes.map((p) => (
+                  <TableRow key={p.id}>
+                    <TableCell>
+                      <Link href={`/backoffice/prestamos/${p.id}`}>
+                        {p.socio.nombres} {p.socio.apellidos} ({p.socio.numeroSocio})
+                      </Link>
+                    </TableCell>
+                    <TableCell>{formatearFecha(p.fechaSolicitud)}</TableCell>
+                    <TableCell>{p.tipoPrestamo?.nombre}</TableCell>
+                    <TableCell className="text-right">
+                      {formatearLempiras(p.montoSolicitado)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
 
       {pendientes.length > 0 && (
         <div className="space-y-3">

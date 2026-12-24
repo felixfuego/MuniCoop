@@ -3,6 +3,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { ResultadoAccion } from "@/hooks/use-accion-con-aviso";
+import { dniSchema } from "@/lib/validaciones/dni";
+import { telefonoNumeroSchema } from "@/lib/validaciones/telefono";
 import { MENSAJE_SIN_PERMISO } from "@/lib/prestamos/aprobacion";
 import { montoSchema } from "@/lib/validaciones/monto";
 import { ERRORES_CAJA } from "@/lib/caja/errores";
@@ -15,6 +18,8 @@ import {
   registrarAprobacion,
   desembolsarPrestamo,
 } from "@/server/services/prestamo.service";
+import { agregarAval, quitarAval } from "@/server/services/aval.service";
+import { revisarSolicitud } from "@/server/services/solicitudes.service";
 
 export type PrestamoFormState = { error: string } | { success: string } | undefined;
 
@@ -26,6 +31,7 @@ const solicitudSchema = z.object({
 });
 
 const ERRORES_SOLICITUD: Record<string, string> = {
+  SOCIO_NO_ACTIVO: "El socio está suspendido o de baja. No se le puede prestar.",
   DEDUCCIONES_EXCEDEN_MONTO: "Los gastos y la comisión no pueden ser iguales o mayores que el préstamo.",
   SIN_NIVELES_CONFIGURADOS: "No hay niveles de aprobación configurados.",
   TIPO_NO_DISPONIBLE: "Ese tipo de préstamo ya no está disponible.",
@@ -66,6 +72,8 @@ function mensajeError(error: unknown): string {
     if (error.message in ERRORES_CAJA) return ERRORES_CAJA[error.message];
     if (error.message === "CUENTA_INACTIVA") return "La cuenta de ahorro del socio no está activa.";
     if (error.message === "SIN_FORMA_DESEMBOLSO") return "Elige cómo se entrega el dinero.";
+    if (error.message === "SOCIO_NO_ACTIVO") return ERRORES_SOLICITUD.SOCIO_NO_ACTIVO;
+    if (error.message === "FALTAN_AVALES") return "Faltan avales. Agrégalos antes de aprobar.";
     if (error.message === "NO_CANCELABLE") return "Este préstamo ya no se puede cancelar.";
     if (error instanceof SaldoSuperaAprobadoError) {
       return `El saldo del préstamo anterior subió después de aprobarse. Cobra primero ${formatearLempiras(error.diferencia)} en ese préstamo y vuelve a aplicar.`;
@@ -171,4 +179,81 @@ export async function cancelarPrestamoAction(
 
   revalidatePath(`/backoffice/prestamos/${prestamoId}`);
   return { success: "Solicitud cancelada." };
+}
+
+export async function revisarSolicitudAction(
+  _prevState: ResultadoAccion,
+  formData: FormData,
+): Promise<ResultadoAccion> {
+  const usuario = await requireStaff(["ADMIN", "ANALISTA_CREDITO"]);
+  const prestamoId = String(formData.get("prestamoId") ?? "");
+  const decision = formData.get("decision") === "RECHAZAR" ? "RECHAZAR" : "TRAMITAR";
+  const motivo = String(formData.get("motivo") ?? "").trim();
+  if (decision === "RECHAZAR" && !motivo) return { error: "Escribe el motivo del rechazo." };
+
+  try {
+    await revisarSolicitud({
+      prestamoId,
+      usuarioId: usuario.id,
+      decision,
+      motivo: decision === "RECHAZAR" ? motivo : undefined,
+    });
+  } catch (error) {
+    return { error: mensajeError(error) };
+  }
+
+  revalidatePath("/backoffice", "layout");
+  return {
+    success: decision === "TRAMITAR" ? "Solicitud enviada a aprobación." : "Solicitud rechazada.",
+  };
+}
+
+const avalSchema = z.object({
+  prestamoId: z.string().min(1),
+  dni: dniSchema,
+  nombre: z.string().trim().max(120),
+  telefono: z.literal("").or(telefonoNumeroSchema),
+});
+
+const ERRORES_AVAL: Record<string, string> = {
+  AVALES_CERRADOS: "Ya hay una aprobación firmada: los avales no se pueden cambiar.",
+  AVAL_ES_TITULAR: "El aval no puede ser quien pide el préstamo.",
+  AVAL_REPETIDO: "Esa persona ya es aval de este préstamo.",
+  AVAL_INCOMPLETO: "Ese DNI no es de un socio. Escribe también el nombre y el teléfono.",
+  SOCIO_NO_ACTIVO: "Ese socio está suspendido o de baja. No puede ser aval.",
+};
+
+export async function agregarAvalAction(
+  _prevState: ResultadoAccion,
+  formData: FormData,
+): Promise<ResultadoAccion> {
+  const usuario = await requireStaff(["ADMIN", "ANALISTA_CREDITO"]);
+  const parsed = avalSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  try {
+    const aval = await agregarAval(parsed.data, usuario.id);
+    revalidatePath(`/backoffice/prestamos/${parsed.data.prestamoId}`);
+    return { success: `${aval.nombre} quedó como aval.` };
+  } catch (error) {
+    const mensaje = error instanceof Error ? ERRORES_AVAL[error.message] : undefined;
+    if (!mensaje) throw error;
+    return { error: mensaje };
+  }
+}
+
+export async function quitarAvalAction(
+  _prevState: ResultadoAccion,
+  formData: FormData,
+): Promise<ResultadoAccion> {
+  const usuario = await requireStaff(["ADMIN", "ANALISTA_CREDITO"]);
+  try {
+    await quitarAval({ avalId: String(formData.get("avalId") ?? ""), usuarioId: usuario.id });
+  } catch (error) {
+    const mensaje = error instanceof Error ? ERRORES_AVAL[error.message] : undefined;
+    if (!mensaje) throw error;
+    return { error: mensaje };
+  }
+  revalidatePath("/backoffice/prestamos/[prestamoId]", "page");
+  return { success: "Aval quitado." };
 }

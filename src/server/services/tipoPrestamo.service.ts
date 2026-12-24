@@ -12,6 +12,7 @@ export interface TipoPrestamoInput {
   comisionDesembolso: number;
   tasaMoraMensual: number;
   diasGracia: number;
+  avalesRequeridos: number;
   activo: boolean;
 }
 
@@ -56,6 +57,7 @@ export function aOpcionTipo(t: TipoPrestamo) {
     plazoMaximoMeses: t.plazoMaximoMeses,
     tasaMoraMensual: Number(t.tasaMoraMensual),
     diasGracia: t.diasGracia,
+    avalesRequeridos: t.avalesRequeridos,
   };
 }
 
@@ -77,6 +79,7 @@ export async function condicionesDeTipo(
       tasaInteresAnual: tipo.tasaInteresMensual.times(12),
       tasaMoraMensual: tipo.tasaMoraMensual,
       diasGracia: tipo.diasGracia,
+      avalesRequeridos: tipo.avalesRequeridos,
       porcentajeGastosAdministrativos: tipo.porcentajeGastosAdministrativos,
       comisionDesembolso: tipo.comisionDesembolso,
       mesesAPagar: args.mesesAPagar,

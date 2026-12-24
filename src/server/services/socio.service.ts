@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma, type EstadoPrestamo, type EstadoSocio } from "@/generated/prisma/client";
 import { generarPasswordTemporal, hashPassword } from "@/lib/auth/password";
 import { registrarAuditoria } from "@/server/services/audit.service";
 
@@ -7,6 +7,17 @@ export interface ReferenciaPersonalInput {
   nombre: string;
   telefono: string;
   parentesco: string;
+}
+
+/**
+ * Bloquea al socio y comprueba que siga activo, para que no cambie de estado a
+ * mitad de la operación. Orden de bloqueos: préstamo, cuenta, socio y caja.
+ * NO KEY: no detiene a quien solo guarda algo a nombre del socio.
+ */
+export async function exigirSocioActivo(tx: Prisma.TransactionClient, socioId: string) {
+  const [socio] = await tx.$queryRaw<{ estado: EstadoSocio }[]>`
+    SELECT estado FROM socios WHERE id = ${socioId} FOR NO KEY UPDATE`;
+  if (socio?.estado !== "ACTIVO") throw new Error("SOCIO_NO_ACTIVO");
 }
 
 export interface CrearSocioInput {
@@ -182,6 +193,9 @@ export async function activarAccesoPortal(socioId: string, emailPortal: string, 
   const passwordTemporal = generarPasswordTemporal();
   const passwordHash = await hashPassword(passwordTemporal);
 
+  const socio = await db.socio.findUniqueOrThrow({ where: { id: socioId } });
+  if (socio.estado !== "ACTIVO") throw new Error("SOCIO_NO_ACTIVO");
+
   await db.socio.update({
     where: { id: socioId },
     data: { emailPortal, passwordHash, debeCambiarPassword: true, sesionVersion: { increment: 1 } },
@@ -216,6 +230,141 @@ export async function obtenerSocioPorId(socioId: string) {
       },
       cuentaAhorro: true,
       cuentaAportacion: true,
+      beneficiarios: { orderBy: [{ porcentaje: "desc" }, { createdAt: "asc" }] },
+      avalesOtorgados: {
+        where: { prestamo: { estado: { in: PRESTAMO_ABIERTO } } },
+        include: {
+          prestamo: {
+            select: {
+              id: true,
+              estado: true,
+              montoSolicitado: true,
+              socio: { select: { nombres: true, apellidos: true } },
+            },
+          },
+        },
+      },
     },
+  });
+}
+
+/** Préstamos en trámite o por pagar. */
+const PRESTAMO_ABIERTO: EstadoPrestamo[] = [
+  "SOLICITADO",
+  "EN_APROBACION",
+  "APROBADO",
+  "ACTIVO",
+  "EN_MORA",
+];
+
+/**
+ * Suspendido: sigue debiendo y se le recibe dinero, pero no entra al portal, no
+ * retira ni recibe préstamos. Inactivo es la baja: exige no deber nada, no
+ * avalar a nadie y las cuentas en cero. Ambos se pueden volver a activar.
+ */
+export async function cambiarEstadoSocio(args: {
+  socioId: string;
+  estado: EstadoSocio;
+  motivo: string;
+  usuarioId: string;
+}) {
+  const { socioId, estado, motivo } = args;
+  return db.$transaction(async (tx) => {
+    // Las cuentas antes que el socio, como en los retiros.
+    const cuentas = [
+      ...(await tx.$queryRaw<{ saldo: Prisma.Decimal }[]>`
+        SELECT saldo FROM cuentas_ahorro WHERE "socioId" = ${socioId} FOR UPDATE`),
+      ...(await tx.$queryRaw<{ saldo: Prisma.Decimal }[]>`
+        SELECT saldo FROM cuentas_aportacion WHERE "socioId" = ${socioId} FOR UPDATE`),
+    ];
+    await tx.$queryRaw`SELECT id FROM socios WHERE id = ${socioId} FOR NO KEY UPDATE`;
+    const socio = await tx.socio.findUniqueOrThrow({ where: { id: socioId } });
+    if (socio.estado === estado) throw new Error("SIN_CAMBIOS");
+
+    if (estado === "INACTIVO") {
+      const abierto = { estado: { in: PRESTAMO_ABIERTO } };
+      if ((await tx.prestamo.count({ where: { socioId, ...abierto } })) > 0) {
+        throw new Error("TIENE_PRESTAMOS");
+      }
+      if ((await tx.aval.count({ where: { socioId, prestamo: abierto } })) > 0) {
+        throw new Error("ES_AVAL");
+      }
+      if (cuentas.some((c) => !new Prisma.Decimal(c.saldo).isZero())) throw new Error("TIENE_SALDO");
+    }
+
+    const estadoCuentas = estado === "INACTIVO" ? "INACTIVO" : "ACTIVO";
+    await tx.cuentaAhorro.updateMany({ where: { socioId }, data: { estado: estadoCuentas } });
+    await tx.cuentaAportacion.updateMany({ where: { socioId }, data: { estado: estadoCuentas } });
+    await registrarAuditoria(tx, {
+      usuarioId: args.usuarioId,
+      accion: "CAMBIAR_ESTADO_SOCIO",
+      entidad: "Socio",
+      entidadId: socioId,
+      detalle: { estado: { antes: socio.estado, despues: estado }, motivo },
+    });
+    return tx.socio.update({
+      where: { id: socioId },
+      data: {
+        estado,
+        motivoEstado: estado === "ACTIVO" ? null : motivo,
+        estadoDesde: new Date(),
+        sesionVersion: { increment: 1 },
+      },
+    });
+  });
+}
+
+export interface BeneficiarioInput {
+  nombre: string;
+  parentesco: string;
+  dni: string | null;
+  telefono: string | null;
+  porcentaje: number;
+}
+
+/** Reemplaza la lista completa. Vacía, o que sume exactamente 100. */
+export async function guardarBeneficiarios(
+  socioId: string,
+  beneficiarios: BeneficiarioInput[],
+  usuarioId: string,
+) {
+  const suma = beneficiarios.reduce((t, b) => t.plus(b.porcentaje), new Prisma.Decimal(0));
+  if (beneficiarios.length > 0 && !suma.equals(100)) throw new Error("NO_SUMA_100");
+
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM socios WHERE id = ${socioId} FOR NO KEY UPDATE`;
+    const describir = (lista: { nombre: string; porcentaje: unknown }[]) =>
+      lista.map((b) => `${b.nombre} ${b.porcentaje}%`).join(", ");
+    const anteriores = await tx.beneficiario.findMany({
+      where: { socioId },
+      orderBy: { porcentaje: "desc" },
+    });
+    await tx.beneficiario.deleteMany({ where: { socioId } });
+    await tx.beneficiario.createMany({ data: beneficiarios.map((b) => ({ ...b, socioId })) });
+    await registrarAuditoria(tx, {
+      usuarioId,
+      accion: "CAMBIAR_BENEFICIARIOS",
+      entidad: "Socio",
+      entidadId: socioId,
+      detalle: { beneficiarios: { antes: describir(anteriores), despues: describir(beneficiarios) } },
+    });
+  });
+}
+
+/** Sin `usuarioId`, lo cambió el propio socio desde el portal. */
+export async function guardarAvisosSocio(
+  socioId: string,
+  avisos: { avisosCorreo: boolean; avisosWhatsapp: boolean },
+  usuarioId?: string,
+) {
+  await db.$transaction(async (tx) => {
+    await tx.socio.update({ where: { id: socioId }, data: avisos });
+    await registrarAuditoria(tx, {
+      usuarioId,
+      accion: "CAMBIAR_AVISOS_SOCIO",
+      entidad: "Socio",
+      entidadId: socioId,
+      detalle: avisos,
+    });
   });
 }

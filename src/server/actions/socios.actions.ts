@@ -5,7 +5,17 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
 import { crearSocioSchema, datosSocioSchema } from "@/lib/validaciones/socio";
-import { crearSocio, actualizarSocio, activarAccesoPortal } from "@/server/services/socio.service";
+import type { ResultadoAccion } from "@/hooks/use-accion-con-aviso";
+import { dniSchema } from "@/lib/validaciones/dni";
+import { telefonoNumeroSchema } from "@/lib/validaciones/telefono";
+import {
+  activarAccesoPortal,
+  actualizarSocio,
+  cambiarEstadoSocio,
+  crearSocio,
+  guardarAvisosSocio,
+  guardarBeneficiarios,
+} from "@/server/services/socio.service";
 
 export type SocioFormState = { error?: string } | undefined;
 
@@ -112,6 +122,9 @@ export async function activarAccesoPortalAction(
     if (esErrorDeUnicidad(error)) {
       return { error: "Ese correo ya está en uso por otro socio." };
     }
+    if (error instanceof Error && error.message === "SOCIO_NO_ACTIVO") {
+      return { error: "El socio está suspendido o de baja. Actívalo primero." };
+    }
     throw error;
   }
 }
@@ -159,4 +172,97 @@ export async function actualizarSocioAction(
   }
 
   redirect(`/backoffice/socios/${socioId}`);
+}
+
+const estadoSchema = z.object({
+  socioId: z.string().min(1),
+  estado: z.enum(["ACTIVO", "SUSPENDIDO", "INACTIVO"]),
+  motivo: z.string().trim().min(1, "Escribe el motivo.").max(300),
+});
+
+const ERRORES_ESTADO: Record<string, string> = {
+  SIN_CAMBIOS: "El socio ya está en ese estado.",
+  TIENE_PRESTAMOS: "Tiene préstamos por pagar o en trámite. Termínalos antes de darlo de baja.",
+  ES_AVAL: "Es aval de un préstamo vigente. No se puede dar de baja mientras lo sea.",
+  TIENE_SALDO: "Sus cuentas todavía tienen saldo. Entrégaselo en caja antes de darlo de baja.",
+};
+
+const ESTADO_CAMBIADO = {
+  ACTIVO: "El socio está activo otra vez.",
+  SUSPENDIDO: "Socio suspendido.",
+  INACTIVO: "Socio dado de baja.",
+};
+
+export async function cambiarEstadoSocioAction(
+  _prevState: ResultadoAccion,
+  formData: FormData,
+): Promise<ResultadoAccion> {
+  const usuario = await requireStaff(["ADMIN", "GERENCIA"]);
+  const parsed = estadoSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  try {
+    await cambiarEstadoSocio({ ...parsed.data, usuarioId: usuario.id });
+  } catch (error) {
+    const mensaje = error instanceof Error ? ERRORES_ESTADO[error.message] : undefined;
+    if (!mensaje) throw error;
+    return { error: mensaje };
+  }
+  revalidatePath("/backoffice", "layout");
+  return { success: ESTADO_CAMBIADO[parsed.data.estado] };
+}
+
+const beneficiarioSchema = z.object({
+  nombre: z.string().trim().min(1, "Escribe el nombre de cada beneficiario.").max(120),
+  parentesco: z.string().trim().min(1, "Escribe el parentesco de cada beneficiario.").max(60),
+  dni: z.literal("").transform(() => null).or(dniSchema),
+  telefono: z.literal("").transform(() => null).or(telefonoNumeroSchema),
+  porcentaje: z
+    .string()
+    .regex(/^\d{1,3}(\.\d{1,2})?$/, "Escribe los porcentajes como 50 o 33.33.")
+    .transform(Number)
+    .refine((v) => v > 0 && v <= 100, "Cada porcentaje va de más de 0 a 100."),
+});
+
+export async function guardarBeneficiariosAction(
+  _prevState: ResultadoAccion,
+  formData: FormData,
+): Promise<ResultadoAccion> {
+  const usuario = await requireStaff(["ADMIN", "CAJERO", "ANALISTA_CREDITO"]);
+  const socioId = String(formData.get("socioId") ?? "");
+  const campos = ["nombre", "parentesco", "dni", "telefono", "porcentaje"] as const;
+  const columnas = Object.fromEntries(campos.map((c) => [c, formData.getAll(c)]));
+  const parsed = z
+    .array(beneficiarioSchema)
+    .max(10, "Son 10 beneficiarios como máximo.")
+    .safeParse(
+      columnas.nombre.map((_, i) => Object.fromEntries(campos.map((c) => [c, columnas[c][i] ?? ""]))),
+    );
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  try {
+    await guardarBeneficiarios(socioId, parsed.data, usuario.id);
+  } catch (error) {
+    if (error instanceof Error && error.message === "NO_SUMA_100") {
+      return { error: "Los porcentajes deben sumar 100." };
+    }
+    throw error;
+  }
+  revalidatePath(`/backoffice/socios/${socioId}`);
+  return { success: "Beneficiarios guardados." };
+}
+
+export async function guardarAvisosSocioAction(
+  _prevState: ResultadoAccion,
+  formData: FormData,
+): Promise<ResultadoAccion> {
+  const usuario = await requireStaff(["ADMIN", "CAJERO", "ANALISTA_CREDITO"]);
+  const socioId = String(formData.get("socioId") ?? "");
+  await guardarAvisosSocio(
+    socioId,
+    { avisosCorreo: formData.has("avisosCorreo"), avisosWhatsapp: formData.has("avisosWhatsapp") },
+    usuario.id,
+  );
+  revalidatePath(`/backoffice/socios/${socioId}`);
+  return { success: "Avisos guardados." };
 }

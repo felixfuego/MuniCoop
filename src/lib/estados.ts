@@ -17,7 +17,7 @@ function crearResolvedor<T extends string>(mapa: Record<T, InfoEstado>) {
 }
 
 export const ESTADOS_PRESTAMO: Record<string, InfoEstado> = {
-  SOLICITADO: { etiqueta: "Solicitado", variante: "secondary" },
+  SOLICITADO: { etiqueta: "En revisión", variante: "warning" },
   EN_APROBACION: { etiqueta: "En aprobación", variante: "warning" },
   APROBADO: { etiqueta: "Aprobado", variante: "success" },
   ACTIVO: { etiqueta: "Activo", variante: "success" },
@@ -40,7 +40,7 @@ export const infoEstadoCuota = crearResolvedor(ESTADOS_CUOTA);
 
 export const ESTADOS_SOCIO: Record<string, InfoEstado> = {
   ACTIVO: { etiqueta: "Activo", variante: "success" },
-  INACTIVO: { etiqueta: "Inactivo", variante: "secondary" },
+  INACTIVO: { etiqueta: "De baja", variante: "secondary" },
   SUSPENDIDO: { etiqueta: "Suspendido", variante: "destructive" },
 };
 export const infoEstadoSocio = crearResolvedor(ESTADOS_SOCIO);

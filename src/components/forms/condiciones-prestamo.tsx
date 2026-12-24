@@ -22,6 +22,7 @@ export interface OpcionTipo {
   plazoMaximoMeses: number;
   tasaMoraMensual: number;
   diasGracia: number;
+  avalesRequeridos: number;
 }
 
 /** Tipo de préstamo y plazo, con la cuota estimada para el monto dado. */
@@ -96,6 +97,9 @@ export function CondicionesPrestamo({
             {METODOS_INTERES[tipo.metodoInteres].toLowerCase()} · Mora{" "}
             {formatearPorcentaje(tipo.tasaMoraMensual)} mensual después de {tipo.diasGracia} días
           </p>
+          {tipo.avalesRequeridos > 0 && (
+            <p>Necesita {tipo.avalesRequeridos === 1 ? "1 aval" : `${tipo.avalesRequeridos} avales`}.</p>
+          )}
           {tabla && (
             <p>
               Cuota mensual aproximada:{" "}

@@ -16,7 +16,7 @@ export function TelefonoInput({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="flex h-9 items-center rounded-md border bg-muted px-3 text-sm text-muted-foreground">
+      <span className="flex h-8 items-center rounded-lg border bg-muted px-3 text-sm text-muted-foreground">
         +504
       </span>
       <Input

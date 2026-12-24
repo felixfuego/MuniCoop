@@ -255,3 +255,23 @@ describe("interés sobre saldo", () => {
     expect(abonar(10150)).toHaveLength(0);
   });
 });
+
+it("las cuotas vencen a medianoche de Honduras, sin importar la zona horaria del servidor", () => {
+  const vencimientos = (fechaInicio: string) =>
+    generarTablaAmortizacion({
+      monto: 1000,
+      tasaMensual: 0.01,
+      meses: 2,
+      fechaInicio: new Date(fechaInicio),
+    }).cuotas.map((c) => c.fechaVencimiento.toISOString());
+
+  const esperado = ["2027-01-24T06:00:00.000Z", "2027-02-24T06:00:00.000Z"];
+  expect(vencimientos("2026-12-24T15:00:00Z")).toEqual(esperado);
+  // 8 p. m. del 24 en Honduras: en UTC ya es 25.
+  expect(vencimientos("2026-12-25T02:00:00Z")).toEqual(esperado);
+  // 31 de diciembre: febrero termina el 28.
+  expect(vencimientos("2027-01-01T02:00:00Z")).toEqual([
+    "2027-01-31T06:00:00.000Z",
+    "2027-02-28T06:00:00.000Z",
+  ]);
+});

@@ -9,6 +9,7 @@ import {
 import { motivoNoPuedeDecidir, motivoNoPuedeDesembolsar } from "@/lib/prestamos/aprobacion";
 import { puedeTransicionar } from "@/lib/prestamos/estados";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { encolarAviso, transaccionConAvisos } from "@/server/services/avisos.service";
 import { etiquetaSocio, registrarEnCaja } from "@/server/services/caja.service";
 import { anotarPagoEnCaja } from "@/server/services/cobro.service";
 import {
@@ -25,14 +26,7 @@ import {
 } from "@/server/services/nivelesAprobacion.service";
 import { condicionesDeTipo } from "@/server/services/tipoPrestamo.service";
 import { trasladarSaldo } from "@/server/services/refinanciamiento.service";
-import { notificarDecisionPrestamo, notificarDesembolsoPrestamo } from "@/server/services/notificaciones.service";
-
-/** Las notificaciones son de mejor esfuerzo: si el envío falla, no debe afectar la operación ya confirmada en la base de datos. */
-function notificarSinBloquear(notificar: () => Promise<void>) {
-  notificar().catch((error: unknown) => {
-    console.error("No se pudo enviar la notificación del préstamo:", error);
-  });
-}
+import { exigirSocioActivo } from "@/server/services/socio.service";
 
 export class AbonoExcedeSaldoError extends Error {
   constructor(readonly maximo: string) {
@@ -47,44 +41,55 @@ export interface CrearSolicitudPrestamoInput {
   mesesAPagar: number;
 }
 
+/** Crea la solicitud con las condiciones de hoy. El socio debe estar activo. */
+export async function crearSolicitud(
+  tx: Prisma.TransactionClient,
+  input: CrearSolicitudPrestamoInput,
+  origen:
+    | { solicitadoPorId: string; estado: "EN_APROBACION" }
+    | { enLinea: true; estado: "SOLICITADO"; destino: string },
+) {
+  await exigirSocioActivo(tx, input.socioId);
+  const fechaSolicitud = new Date();
+  const { tipo, datos } = await condicionesDeTipo(tx, input);
+  const montoSolicitado = new Prisma.Decimal(input.montoSolicitado);
+  if (tipo.montoMaximo && montoSolicitado.greaterThan(tipo.montoMaximo)) {
+    throw new Error("MONTO_EXCEDE_MAXIMO");
+  }
+
+  const gastosAdministrativos = montoSolicitado
+    .times(datos.porcentajeGastosAdministrativos)
+    .toDecimalPlaces(2);
+  const montoADepositar = montoSolicitado
+    .minus(gastosAdministrativos)
+    .minus(datos.comisionDesembolso);
+  if (montoADepositar.lessThanOrEqualTo(0)) {
+    throw new Error("DEDUCCIONES_EXCEDEN_MONTO");
+  }
+
+  const niveles = await obtenerNivelesRequeridos(montoSolicitado, tx, fechaSolicitud);
+  return tx.prestamo.create({
+    data: {
+      ...datos,
+      ...origen,
+      socioId: input.socioId,
+      fechaSolicitud,
+      montoSolicitado,
+      gastosAdministrativos,
+      montoADepositar,
+      nivelAprobacionRequerido: niveles.at(-1)!.nivel,
+      nivelAprobacionActual: niveles[0].nivel,
+    },
+  });
+}
+
 export async function crearSolicitudPrestamo(
   input: CrearSolicitudPrestamoInput,
   solicitadoPorId: string,
 ) {
-  return db.$transaction(async (tx) => {
-    const fechaSolicitud = new Date();
-    const { tipo, datos } = await condicionesDeTipo(tx, input);
-    const montoSolicitado = new Prisma.Decimal(input.montoSolicitado);
-    if (tipo.montoMaximo && montoSolicitado.greaterThan(tipo.montoMaximo)) {
-      throw new Error("MONTO_EXCEDE_MAXIMO");
-    }
-
-    const gastosAdministrativos = montoSolicitado
-      .times(datos.porcentajeGastosAdministrativos)
-      .toDecimalPlaces(2);
-    const montoADepositar = montoSolicitado
-      .minus(gastosAdministrativos)
-      .minus(datos.comisionDesembolso);
-    if (montoADepositar.lessThanOrEqualTo(0)) {
-      throw new Error("DEDUCCIONES_EXCEDEN_MONTO");
-    }
-
-    const niveles = await obtenerNivelesRequeridos(montoSolicitado, tx, fechaSolicitud);
-    return tx.prestamo.create({
-      data: {
-        ...datos,
-        socioId: input.socioId,
-        solicitadoPorId,
-        fechaSolicitud,
-        montoSolicitado,
-        gastosAdministrativos,
-        montoADepositar,
-        nivelAprobacionRequerido: niveles.at(-1)!.nivel,
-        nivelAprobacionActual: niveles[0].nivel,
-        estado: "EN_APROBACION",
-      },
-    });
-  });
+  return db.$transaction((tx) =>
+    crearSolicitud(tx, input, { solicitadoPorId, estado: "EN_APROBACION" }),
+  );
 }
 
 export async function listarPrestamos(filtro?: { socioId?: string }) {
@@ -105,6 +110,7 @@ export async function obtenerPrestamoPorId(prestamoId: string) {
       solicitadoPor: { select: { nombre: true, apellido: true } },
       aprobadoPor: { select: { nombre: true, apellido: true } },
       desembolsadoPor: { select: { nombre: true, apellido: true } },
+      avales: { orderBy: { createdAt: "asc" } },
       aprobaciones: {
         include: { usuario: { select: { nombre: true, apellido: true, rol: true } } },
         orderBy: { nivel: "asc" },
@@ -179,11 +185,14 @@ export async function registrarAprobacion(args: {
   decision: "APROBADO" | "RECHAZADO";
   comentario?: string;
 }) {
-  const resultado = await db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({
       where: { id: args.prestamoId },
-      include: { aprobaciones: { select: { usuarioId: true } } },
+      include: {
+        aprobaciones: { select: { usuarioId: true } },
+        _count: { select: { avales: true } },
+      },
     });
 
     if (prestamo.estado !== "EN_APROBACION") {
@@ -199,6 +208,9 @@ export async function registrarAprobacion(args: {
       rolRequerido: niveles.find((n) => n.nivel === nivel)?.rolRequerido,
     });
     if (impedimento) throw new Error(impedimento);
+    if (args.decision === "APROBADO" && prestamo._count.avales < prestamo.avalesRequeridos) {
+      throw new Error("FALTAN_AVALES");
+    }
 
     await tx.aprobacionPrestamo.create({
       data: {
@@ -218,8 +230,16 @@ export async function registrarAprobacion(args: {
       detalle: { nivel, comentario: args.comentario ?? null },
     });
 
+    const avisar = (tipo: "PRESTAMO_APROBADO" | "PRESTAMO_RECHAZADO") =>
+      encolarAviso(tx, {
+        socioId: prestamo.socioId,
+        sobre: prestamo.id,
+        hecho: { tipo, monto: prestamo.montoSolicitado },
+      });
+
     if (args.decision === "RECHAZADO") {
       if (!puedeTransicionar(prestamo.estado, "RECHAZADO")) throw new Error("TRANSICION_INVALIDA");
+      await avisar("PRESTAMO_RECHAZADO");
       return tx.prestamo.update({
         where: { id: prestamo.id },
         data: { estado: "RECHAZADO" },
@@ -232,6 +252,7 @@ export async function registrarAprobacion(args: {
 
     if (!siguiente) {
       if (!puedeTransicionar(prestamo.estado, "APROBADO")) throw new Error("TRANSICION_INVALIDA");
+      await avisar("PRESTAMO_APROBADO");
       return tx.prestamo.update({
         where: { id: prestamo.id },
         data: {
@@ -247,10 +268,6 @@ export async function registrarAprobacion(args: {
       data: { nivelAprobacionActual: siguiente.nivel },
     });
   });
-
-  notificarSinBloquear(() => notificarDecisionPrestamo(resultado));
-
-  return resultado;
 }
 
 /**
@@ -267,6 +284,7 @@ async function entregarPrestamo(
   if (!monto) throw new Error("SIN_MONTO_A_DEPOSITAR");
 
   if (forma !== "CUENTA_AHORRO") {
+    await exigirSocioActivo(tx, prestamo.socioId);
     await registrarEnCaja(tx, {
       usuarioId,
       tipo: "DESEMBOLSO",
@@ -281,6 +299,7 @@ async function entregarPrestamo(
   await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE "socioId" = ${prestamo.socioId} FOR UPDATE`;
   const cuenta = await tx.cuentaAhorro.findUnique({ where: { socioId: prestamo.socioId } });
   if (cuenta?.estado !== "ACTIVO") throw new Error("CUENTA_INACTIVA");
+  await exigirSocioActivo(tx, prestamo.socioId);
   const saldoResultante = cuenta.saldo.plus(monto);
   await tx.cuentaAhorro.update({ where: { id: cuenta.id }, data: { saldo: saldoResultante } });
   await tx.movimientoAhorro.create({
@@ -301,7 +320,7 @@ export async function desembolsarPrestamo(args: {
   desembolsadoPorId: string;
   forma?: FormaDesembolso;
 }) {
-  const resultado = await db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({
       where: { id: args.prestamoId },
@@ -352,6 +371,17 @@ export async function desembolsarPrestamo(args: {
       entidadId: prestamo.id,
       detalle: { monto: monto.toString(), ...(forma && { forma }) },
     });
+    await encolarAviso(tx, {
+      socioId: prestamo.socioId,
+      sobre: prestamo.id,
+      hecho: forma
+        ? {
+            tipo: "PRESTAMO_ENTREGADO",
+            monto: prestamo.montoADepositar,
+            enCuenta: forma === "CUENTA_AHORRO",
+          }
+        : { tipo: "REFINANCIAMIENTO_APLICADO", monto },
+    });
 
     return tx.prestamo.update({
       where: { id: prestamo.id },
@@ -367,10 +397,6 @@ export async function desembolsarPrestamo(args: {
       },
     });
   });
-
-  notificarSinBloquear(() => notificarDesembolsoPrestamo(resultado));
-
-  return resultado;
 }
 
 /** Retira una solicitud que todavía no se ha desembolsado. */
@@ -403,7 +429,7 @@ export async function registrarAbonoCapitalExtraordinario(args: {
   referencia?: string;
   registradoPorId: string;
 }) {
-  return db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
 

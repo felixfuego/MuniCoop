@@ -21,7 +21,7 @@ afterEach(() => {
 describe("enviarEmail", () => {
   it("rechaza si no hay SMTP_HOST/SMTP_PORT configurados", async () => {
     const { enviarEmail } = await import("./mailer");
-    await expect(enviarEmail({ to: "socio@example.com", subject: "Asunto", html: "<p>Hola</p>" })).rejects.toThrow(
+    await expect(enviarEmail({ to: "socio@example.com", subject: "Asunto", text: "Hola" })).rejects.toThrow(
       /SMTP no configurado/,
     );
   });

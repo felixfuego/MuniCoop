@@ -34,7 +34,7 @@ function TablaMovimientos({ movimientos }: { movimientos: MovimientoCuenta[] }) 
         <Text style={estilos.celdaEncabezado}>Saldo</Text>
       </View>
       {movimientos.map((m) => (
-        <View key={m.id} style={estilos.fila}>
+        <View key={m.id} style={estilos.fila} wrap={false}>
           <Text style={estilos.celda}>{formatearFecha(m.fecha)}</Text>
           <Text style={estilos.celda}>{infoTipoMovimiento(m.tipo).etiqueta}</Text>
           <Text style={estilos.celda}>{formatearLempiras(m.monto)}</Text>
@@ -75,7 +75,7 @@ function EstadoCuentaDocumento({ socio }: { socio: EstadoCuentaSocio }) {
         )}
 
         {socio.prestamos.map((prestamo) => (
-          <View key={prestamo.id} style={estilos.seccion} wrap={false}>
+          <View key={prestamo.id} style={estilos.seccion}>
             <Text style={estilos.seccionTitulo}>
               Préstamo {formatearLempiras(prestamo.montoSolicitado)} — {infoEstadoPrestamo(prestamo.estado).etiqueta} — Solicitado{" "}
               {formatearFecha(prestamo.fechaSolicitud)}
@@ -90,7 +90,7 @@ function EstadoCuentaDocumento({ socio }: { socio: EstadoCuentaSocio }) {
               <Text style={estilos.celdaEncabezado}>Saldo</Text>
             </View>
             {prestamo.cuotas.map((cuota) => (
-              <View key={cuota.id} style={estilos.fila}>
+              <View key={cuota.id} style={estilos.fila} wrap={false}>
                 <Text style={estilos.celda}>{cuota.numeroCuota}</Text>
                 <Text style={estilos.celda}>{formatearFecha(cuota.fechaVencimiento)}</Text>
                 <Text style={estilos.celda}>{formatearLempiras(cuota.abonoCapital)}</Text>

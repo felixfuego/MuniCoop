@@ -9,7 +9,7 @@ export const proxy = auth((req) => {
     return NextResponse.redirect(new URL("/login", req.url));
   }
 
-  if (pathname.startsWith("/portal") && session?.user?.tipo !== "SOCIO") {
+  if ((pathname.startsWith("/portal") || pathname.startsWith("/mi-recibo")) && session?.user?.tipo !== "SOCIO") {
     return NextResponse.redirect(new URL("/portal-login", req.url));
   }
 
@@ -17,5 +17,5 @@ export const proxy = auth((req) => {
 });
 
 export const config = {
-  matcher: ["/backoffice/:path*", "/recibo/:path*", "/portal/:path*"],
+  matcher: ["/backoffice/:path*", "/recibo/:path*", "/portal/:path*", "/mi-recibo/:path*"],
 };

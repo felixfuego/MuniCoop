@@ -1,4 +1,5 @@
 import { Decimal } from "decimal.js";
+import { diaHonduras } from "@/lib/fechas";
 import type { MetodoInteres } from "@/generated/prisma/client";
 import type { CuotaCalculada, TablaAmortizacion } from "./types";
 
@@ -24,15 +25,10 @@ export interface GenerarTablaAmortizacionInput {
  * vez de dejar que `Date.setMonth` haga overflow al mes siguiente.
  */
 function sumarMeses(fecha: Date, meses: number): Date {
-  const dia = fecha.getDate();
-  const resultado = new Date(fecha.getFullYear(), fecha.getMonth() + meses, 1);
-  const ultimoDiaDelMesDestino = new Date(
-    resultado.getFullYear(),
-    resultado.getMonth() + 1,
-    0,
-  ).getDate();
-  resultado.setDate(Math.min(dia, ultimoDiaDelMesDestino));
-  return resultado;
+  const [anio, mes, dia] = diaHonduras(fecha).split("-").map(Number);
+  const ultimoDiaDelMesDestino = new Date(Date.UTC(anio, mes + meses, 0)).getUTCDate();
+  // Medianoche de Honduras (UTC-6), sin depender de la zona horaria del servidor.
+  return new Date(Date.UTC(anio, mes - 1 + meses, Math.min(dia, ultimoDiaDelMesDestino), 6));
 }
 
 export function generarTablaAmortizacion(

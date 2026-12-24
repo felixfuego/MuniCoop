@@ -23,6 +23,7 @@ const CAMPOS = [
   { name: "comisionDesembolso", label: "Comisión por desembolso (L.)", step: "0.01" },
   { name: "tasaMoraMensual", label: "Mora mensual (%)", step: "0.01" },
   { name: "diasGracia", label: "Días de gracia sin mora", step: "1" },
+  { name: "avalesRequeridos", label: "Avales necesarios", step: "1" },
 ] as const;
 
 const ACTIVO = { true: "Activo", false: "Inactivo" };
@@ -42,6 +43,7 @@ const VACIO: TipoPrestamoValores = {
   comisionDesembolso: "0",
   tasaMoraMensual: "",
   diasGracia: "",
+  avalesRequeridos: "0",
   activo: "true",
 };
 

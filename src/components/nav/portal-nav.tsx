@@ -18,7 +18,10 @@ export function PortalNav() {
   return (
     <SidebarMenu>
       {NAV_ITEMS.map((item) => {
-        const activo = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        // «Resumen» es la raíz del portal: con startsWith quedaría marcado siempre.
+        const activo =
+          pathname === item.href ||
+          (item.href !== "/portal" && pathname.startsWith(`${item.href}/`));
         return (
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton render={<Link href={item.href} />} isActive={activo}>

@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { Prisma, type MetodoPago } from "@/generated/prisma/client";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { encolarAviso, transaccionConAvisos } from "@/server/services/avisos.service";
 import { etiquetaSocio, registrarEnCaja, reversarEnCaja } from "@/server/services/caja.service";
+import { exigirSocioActivo } from "@/server/services/socio.service";
 
 export async function registrarMovimientoAhorro(args: {
   cuentaAhorroId: string;
@@ -11,7 +13,7 @@ export async function registrarMovimientoAhorro(args: {
   descripcion?: string;
   registradoPorId: string;
 }) {
-  return db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     // Bloquea la cuenta hasta terminar: sin esto, dos movimientos simultáneos leen
     // el mismo saldo y uno pisa al otro.
     await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE id = ${args.cuentaAhorroId} FOR UPDATE`;
@@ -26,6 +28,8 @@ export async function registrarMovimientoAhorro(args: {
     if (args.tipo === "RETIRO" && monto.greaterThan(cuenta.saldo)) {
       throw new Error("SALDO_INSUFICIENTE");
     }
+    // A un socio suspendido se le recibe dinero, pero no se le entrega.
+    if (args.tipo === "RETIRO") await exigirSocioActivo(tx, cuenta.socioId);
 
     const saldoResultante =
       args.tipo === "RETIRO" ? cuenta.saldo.minus(monto) : cuenta.saldo.plus(monto);
@@ -63,6 +67,12 @@ export async function registrarMovimientoAhorro(args: {
       detalle: { monto: monto.toString(), saldoResultante: saldoResultante.toString() },
     });
 
+    await encolarAviso(tx, {
+      socioId: cuenta.socioId,
+      sobre: movimiento.id,
+      hecho: { tipo: args.tipo, monto, cuenta: "ahorro", saldo: saldoResultante },
+    });
+
     return { ...movimiento, comprobanteId: enCaja.id };
   });
 }
@@ -80,7 +90,7 @@ export async function reversarMovimientoAhorro(args: {
     where: { id: args.movimientoId },
   });
 
-  return db.$transaction(async (tx) => {
+  return transaccionConAvisos(async (tx) => {
     await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE id = ${cuentaAhorroId} FOR UPDATE`;
     const original = await tx.movimientoAhorro.findUniqueOrThrow({
       where: { id: args.movimientoId },
@@ -124,6 +134,16 @@ export async function reversarMovimientoAhorro(args: {
         movimientoId: original.id,
         monto: original.monto.toString(),
         motivo: args.motivo,
+      },
+    });
+    await encolarAviso(tx, {
+      socioId: original.cuentaAhorro.socioId,
+      sobre: original.id,
+      hecho: {
+        tipo: original.tipo === "DEPOSITO" ? "DEPOSITO_ANULADO" : "RETIRO_ANULADO",
+        monto: original.monto,
+        cuenta: "ahorro",
+        saldo: saldoResultante,
       },
     });
     return reverso;

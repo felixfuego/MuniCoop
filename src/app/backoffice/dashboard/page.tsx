@@ -78,6 +78,11 @@ export default async function DashboardPage() {
     },
   ];
 
+  const pendientes = [
+    { titulo: "Pendientes de aprobación", cantidad: resumen.prestamosEnAprobacion },
+    { titulo: "Solicitudes en línea por revisar", cantidad: resumen.solicitudesEnLinea },
+  ].filter((t) => t.cantidad > 0);
+
   return (
     <div className="space-y-6">
       <div>
@@ -92,8 +97,8 @@ export default async function DashboardPage() {
           </StaggerItem>
         ))}
 
-        {resumen.prestamosEnAprobacion > 0 && (
-          <StaggerItem>
+        {pendientes.map((t) => (
+          <StaggerItem key={t.titulo}>
             <Link href="/backoffice/prestamos">
               <Card className="border-warning/40 transition-colors hover:bg-warning/5">
                 <CardContent className="flex items-center gap-4">
@@ -101,16 +106,16 @@ export default async function DashboardPage() {
                     <Clock className="size-5" />
                   </div>
                   <div>
-                    <p className="text-sm text-muted-foreground">Pendientes de aprobación</p>
+                    <p className="text-sm text-muted-foreground">{t.titulo}</p>
                     <p className="text-2xl font-semibold tabular-nums">
-                      {resumen.prestamosEnAprobacion}
+                      {t.cantidad}
                     </p>
                   </div>
                 </CardContent>
               </Card>
             </Link>
           </StaggerItem>
-        )}
+        ))}
       </StaggerGrid>
     </div>
   );

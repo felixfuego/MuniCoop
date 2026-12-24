@@ -25,10 +25,13 @@ interface FilaPago {
 export function PagosTable({
   pagos,
   anulables,
+  paraSocio,
 }: {
   pagos: FilaPago[];
   /** Pagos que este usuario puede anular. */
-  anulables: Set<string>;
+  anulables?: Set<string>;
+  /** En el portal: enlaza a los recibos del socio y oculta datos internos. */
+  paraSocio?: boolean;
 }) {
   return (
     <div className="rounded-lg border">
@@ -36,12 +39,13 @@ export function PagosTable({
         <TableHeader>
           <TableRow>
             <TableHead>Recibo</TableHead>
-            <TableHead>Fecha</TableHead>
+            {!paraSocio && <TableHead>Fecha</TableHead>}
             <TableHead>Concepto</TableHead>
+            {paraSocio && <TableHead className="text-right">Total</TableHead>}
             <TableHead className="text-right">Mora</TableHead>
             <TableHead className="text-right">Interés</TableHead>
             <TableHead className="text-right">Capital</TableHead>
-            <TableHead className="text-right">Total</TableHead>
+            {!paraSocio && <TableHead className="text-right">Total</TableHead>}
             <TableHead>
               <span className="sr-only">Acciones</span>
             </TableHead>
@@ -51,39 +55,42 @@ export function PagosTable({
           {pagos.map((p) => {
             const anulado = p.anuladoEn !== null;
             const monto = cn("text-right", anulado && "text-muted-foreground line-through");
+            const total = (
+              <TableCell className={cn(monto, "font-medium")}>{formatearLempiras(p.monto)}</TableCell>
+            );
             return (
               <TableRow key={p.id}>
                 <TableCell>
                   <Link
-                    href={`/recibo/${p.id}`}
+                    href={`${paraSocio ? "/mi-recibo" : "/recibo"}/${p.id}`}
                     target="_blank"
                     className="underline underline-offset-4"
                   >
                     N.º {p.numeroRecibo}
                   </Link>
                 </TableCell>
-                <TableCell>{formatearFecha(p.fecha)}</TableCell>
+                {!paraSocio && <TableCell>{formatearFecha(p.fecha)}</TableCell>}
                 <TableCell>
                   {TIPOS_PAGO[p.tipo] ?? p.tipo}
                   <span className="block text-xs text-muted-foreground">
-                    {METODOS_PAGO[p.metodoPago] ?? p.metodoPago} · {p.registradoPor.nombre}{" "}
-                    {p.registradoPor.apellido}
+                    {paraSocio && `${formatearFecha(p.fecha)} · `}
+                    {METODOS_PAGO[p.metodoPago] ?? p.metodoPago}
+                    {!paraSocio && ` · ${p.registradoPor.nombre} ${p.registradoPor.apellido}`}
                     {p.abonoCapital && ` · ${p.abonoCapital.mesesReducidos} cuota(s) menos`}
                   </span>
                 </TableCell>
+                {paraSocio && total}
                 <TableCell className={monto}>{formatearLempiras(p.mora)}</TableCell>
                 <TableCell className={monto}>{formatearLempiras(p.interes)}</TableCell>
                 <TableCell className={monto}>{formatearLempiras(p.capital)}</TableCell>
-                <TableCell className={cn(monto, "font-medium")}>
-                  {formatearLempiras(p.monto)}
-                </TableCell>
+                {!paraSocio && total}
                 <TableCell className="text-right">
                   {anulado ? (
-                    <Badge variant="destructive" title={p.motivoAnulacion ?? undefined}>
+                    <Badge variant="destructive" title={(!paraSocio && p.motivoAnulacion) || undefined}>
                       Anulado
                     </Badge>
                   ) : (
-                    anulables.has(p.id) && <AnularForm id={p.id} action={anularPagoAction} />
+                    anulables?.has(p.id) && <AnularForm id={p.id} action={anularPagoAction} />
                   )}
                 </TableCell>
               </TableRow>

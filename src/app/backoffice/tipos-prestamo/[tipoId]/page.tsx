@@ -30,6 +30,7 @@ export default async function EditarTipoPrestamoPage({
           comisionDesembolso: tipo.comisionDesembolso.toString(),
           tasaMoraMensual: tipo.tasaMoraMensual.times(100).toString(),
           diasGracia: String(tipo.diasGracia),
+          avalesRequeridos: String(tipo.avalesRequeridos),
           activo: String(tipo.activo),
         }}
       />

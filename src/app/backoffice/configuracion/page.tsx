@@ -6,6 +6,7 @@ import { formatearFecha, formatearPorcentaje } from "@/lib/utils";
 import { obtenerConfiguracion } from "@/server/services/configuracion.service";
 import { listarTasas } from "@/server/services/interes.service";
 import { obtenerNivelesVigentes } from "@/server/services/nivelesAprobacion.service";
+import { resumenAvisos } from "@/server/services/avisos.service";
 import { listarUsuarios } from "@/server/services/usuario.service";
 
 const CUENTAS = [
@@ -15,11 +16,12 @@ const CUENTAS = [
 
 export default async function ConfiguracionPage() {
   await requireStaff(["ADMIN"]);
-  const [configuracion, tasas, niveles, usuarios] = await Promise.all([
+  const [configuracion, tasas, niveles, usuarios, avisos] = await Promise.all([
     obtenerConfiguracion(),
     listarTasas(),
     obtenerNivelesVigentes(),
     listarUsuarios(),
+    resumenAvisos(),
   ]);
   const vigente = (tipoCuenta: string) =>
     tasas.find((t) => t.tipoCuenta === tipoCuenta && t.vigenteHasta === null);
@@ -81,6 +83,32 @@ export default async function ConfiguracionPage() {
             firmantes: firmantes.filter((u) => puedeFirmarNivel(u, n.nivel, n.rolRequerido)).length,
           }))}
         />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-medium">Avisos a los socios</h2>
+        <ul className="text-sm">
+          {(["correo", "whatsapp"] as const).map((medio) => (
+            <li key={medio}>
+              {medio === "correo" ? "Correo" : "WhatsApp"}:{" "}
+              {avisos[medio] ? "configurado" : "sin configurar en el servidor, no se envía"}
+            </li>
+          ))}
+          <li>Por enviar: {avisos.pendientes}</li>
+        </ul>
+        {avisos.fallidos.length > 0 && (
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">Últimos que no salieron</p>
+            <ul className="text-muted-foreground">
+              {avisos.fallidos.map((a) => (
+                <li key={a.id}>
+                  {formatearFecha(a.createdAt)} · {a.socio.nombres} {a.socio.apellidos} · {a.asunto} ·{" "}
+                  {a.error}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className="space-y-3">

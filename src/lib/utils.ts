@@ -36,6 +36,6 @@ export function formatearPorcentaje(fraccion: unknown): string {
 }
 
 /** contar(1, "pago") -> "1 pago"; contar(2, "pago") -> "2 pagos" */
-export function contar(cantidad: number, singular: string): string {
-  return `${cantidad} ${singular}${cantidad === 1 ? "" : "s"}`
+export function contar(cantidad: number, singular: string, plural = `${singular}s`): string {
+  return `${cantidad} ${cantidad === 1 ? singular : plural}`
 }

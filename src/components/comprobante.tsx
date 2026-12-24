@@ -59,9 +59,10 @@ export function SelloAnulado({
     <div className="border-2 border-current p-2 text-center">
       <p className="text-lg font-bold">ANULADO</p>
       <p>
-        {formatearFechaHora(fecha)} · {persona?.nombre} {persona?.apellido}
+        {formatearFechaHora(fecha)}
+        {persona && ` · ${persona.nombre} ${persona.apellido}`}
       </p>
-      <p>{motivo}</p>
+      {motivo && <p>{motivo}</p>}
     </div>
   );
 }
