@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { totalPagado } from "@/lib/reportes/totalPagado";
 import type { EstadoCuentaSocio } from "@/server/services/estadoCuenta.service";
 
 const FORMATO_MONEDA = '"L" #,##0.00';
@@ -93,6 +94,7 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
       "Abono capital",
       "Abono interés",
       "Cuota",
+      "Pagado",
       "Saldo pendiente",
       "Estado",
     ]);
@@ -105,6 +107,7 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
         Number(cuota.abonoCapital),
         Number(cuota.abonoInteres),
         Number(cuota.cuota),
+        totalPagado(cuota),
         Number(cuota.saldoPendiente),
         cuota.estado,
       ]);
@@ -114,7 +117,8 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
     hoja.getColumn(3).width = 14;
     hoja.getColumn(4).width = 14;
     hoja.getColumn(5).width = 14;
-    hoja.getColumn(6).width = 16;
+    hoja.getColumn(6).width = 14;
+    hoja.getColumn(7).width = 16;
   });
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();

@@ -87,6 +87,9 @@ describe("generarEstadoCuentaCsv", () => {
                 cuota: 566.67,
                 saldoPendiente: 13033.33,
                 estado: "PENDIENTE",
+                capitalPagado: 100,
+                interesPagado: 150,
+                moraPagada: 5.5,
               },
             ],
           },
@@ -96,5 +99,6 @@ describe("generarEstadoCuentaCsv", () => {
 
     expect(csv).toContain("Préstamo");
     expect(csv).toContain("PENDIENTE");
+    expect(csv).toMatch(/255\.50/);
   });
 });

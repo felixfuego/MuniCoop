@@ -1,36 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useAccionConAviso } from "@/hooks/use-accion-con-aviso";
 import {
   aprobarPrestamoAction,
   cancelarPrestamoAction,
   rechazarPrestamoAction,
   desembolsarPrestamoAction,
-  type PrestamoFormState,
 } from "@/server/actions/prestamos.actions";
-
-type Accion = (estado: PrestamoFormState, formData: FormData) => Promise<PrestamoFormState>;
-
-/**
- * Muestra el aviso al terminar la acción y no en un efecto: al cambiar el
- * estado del préstamo este formulario desaparece, y su efecto no correría.
- */
-function useAccionConAviso(accion: Accion) {
-  const [, formAction, isPending] = useActionState<PrestamoFormState, FormData>(
-    async (estado, formData) => {
-      const resultado = await accion(estado, formData);
-      if (resultado && "error" in resultado) toast.error(resultado.error);
-      if (resultado && "success" in resultado) toast.success(resultado.success);
-      return resultado;
-    },
-    undefined,
-  );
-  return [formAction, isPending] as const;
-}
 
 export function AprobacionPrestamoForm({ prestamoId }: { prestamoId: string }) {
   const [aprobarAction, aprobarPending] = useAccionConAviso(aprobarPrestamoAction);

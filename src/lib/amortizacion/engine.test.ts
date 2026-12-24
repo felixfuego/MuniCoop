@@ -6,7 +6,6 @@ import {
   calcularSaldoRefinanciable,
   estaVencida,
   generarTablaAmortizacion,
-  generarTablaRefinanciamiento,
 } from "./engine";
 
 function d(valor: Decimal.Value) {
@@ -212,28 +211,47 @@ describe("calcularSaldoRefinanciable", () => {
   });
 });
 
-describe("generarTablaRefinanciamiento", () => {
-  it("genera una tabla nueva a partir del saldo trasladado", () => {
-    const tabla = generarTablaRefinanciamiento({
-      saldoTrasladado: 5000,
-      tasaMensualNueva: 0.02,
-      mesesNuevo: 10,
+describe("interés sobre saldo", () => {
+  const datos = { tasaMensual: 0.015, fechaInicio: inicio, metodo: "SOBRE_SALDO" as const };
+  const { cuotas, totales } = generarTablaAmortizacion({ ...datos, monto: 10000, meses: 24 });
+  const abonar = (montoAbono: number) =>
+    aplicarAbonoCapitalExtraordinario({
+      cuotasPendientes: cuotas,
+      montoAbono,
+      fecha: inicio,
+      metodo: "SOBRE_SALDO",
+      tasaMensual: 0.015,
     });
+  const capital = (cs: typeof cuotas) => cs.reduce((acc, c) => acc.plus(c.abonoCapital), d(0));
 
-    expect(tabla.totales.capital.toFixed(2)).toBe("5000.00");
-    expect(tabla.cuotas).toHaveLength(10);
-    expect(tabla.cuotas[0].abonoInteres.toFixed(2)).toBe("100.00");
+  it("genera cuota nivelada y cierra exacto", () => {
+    expect(cuotas[0].cuota.toFixed(2)).toBe("499.24");
+    expect(cuotas[0].abonoInteres.toFixed(2)).toBe("150.00");
+    expect(cuotas[1].abonoInteres.toFixed(2)).toBe("144.76"); // 1.5 % de 9,650.76
+    expect(capital(cuotas).toFixed(2)).toBe("10000.00");
+    expect(totales.interes.toNumber()).toBeCloseTo(1981.78, 0);
+    expect(cuotas.at(-1)!.saldoPendiente.toFixed(2)).toBe("0.00");
   });
 
-  it("se comporta igual que generarTablaAmortizacion con los mismos parámetros", () => {
-    const directa = generarTablaAmortizacion({ monto: 3000, tasaMensual: 0.015, meses: 6 });
-    const refinanciada = generarTablaRefinanciamiento({
-      saldoTrasladado: 3000,
-      tasaMensualNueva: 0.015,
-      mesesNuevo: 6,
-    });
+  it("no genera cuotas negativas ni descuadres con montos y plazos variados", () => {
+    for (const [monto, meses] of [[0.5, 3], [1000.01, 1], [333.33, 7], [250000, 120]]) {
+      const t = generarTablaAmortizacion({ ...datos, monto, meses });
+      expect(capital(t.cuotas).toFixed(2)).toBe(d(monto).toFixed(2));
+      expect(t.cuotas.every((c) => c.abonoCapital.greaterThanOrEqualTo(0))).toBe(true);
+    }
+  });
 
-    expect(refinanciada.totales.total.toFixed(2)).toBe(directa.totales.total.toFixed(2));
-    expect(refinanciada.cuotas[0].cuota.toFixed(2)).toBe(directa.cuotas[0].cuota.toFixed(2));
+  it("un abono baja el capital exacto, mantiene la cuota y recalcula el interés", () => {
+    const despues = abonar(3000);
+    expect(capital(despues).toFixed(2)).toBe("7000.00");
+    expect(despues.length).toBeLessThan(cuotas.length);
+    expect(despues[1].cuota.toFixed(2)).toBe("499.24");
+    expect(despues[1].abonoInteres.toFixed(2)).toBe("99.76"); // 1.5 % de 6,650.76
+    expect(suma(cuotas).minus(suma(despues)).greaterThan(3000)).toBe(true);
+  });
+
+  it("liquida con capital más el interés de la cuota en curso", () => {
+    expect(abonar(10000)).toHaveLength(1);
+    expect(abonar(10150)).toHaveLength(0);
   });
 });

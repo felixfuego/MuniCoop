@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { registrarMovimientoAhorro } from "@/server/services/cuentaAhorro.service";
+import { registrarMovimientoAhorro, reversarMovimientoAhorro } from "@/server/services/cuentaAhorro.service";
 import { registrarMovimientoAportacion } from "@/server/services/cuentaAportacion.service";
 import { acumularInteresAhorros, acumularInteresAportaciones } from "@/server/services/interes.service";
 import { actualizarSocio } from "@/server/services/socio.service";
@@ -55,6 +55,29 @@ it("no mueve una cuenta suspendida", async () => {
   await expect(
     registrarMovimientoAhorro({ cuentaAhorroId: s.cuentaAhorro!.id, tipo: "DEPOSITO", monto: 1 }),
   ).rejects.toThrow("CUENTA_INACTIVA");
+});
+
+it("anula un movimiento una sola vez, con otra persona y si el saldo alcanza", async () => {
+  const s = await socio(e.admin.id);
+  const cuentaAhorroId = s.cuentaAhorro!.id;
+  const mover = (tipo: "DEPOSITO" | "RETIRO", monto: number) =>
+    registrarMovimientoAhorro({ cuentaAhorroId, tipo, monto, registradoPorId: e.cajero.id });
+  const anular = (movimientoId: string, usuarioId = e.admin.id) =>
+    reversarMovimientoAhorro({ movimientoId, usuarioId, motivo: "Error" });
+  const saldo = async () =>
+    (await db.cuentaAhorro.findUniqueOrThrow({ where: { id: cuentaAhorroId } })).saldo.toFixed(2);
+
+  const deposito = await mover("DEPOSITO", 1000);
+  const retiro = await mover("RETIRO", 300);
+  await expect(anular(retiro.id, e.cajero.id)).rejects.toThrow("MISMA_PERSONA");
+  await expect(anular(deposito.id)).rejects.toThrow("SALDO_INSUFICIENTE");
+
+  expect(aceptadas(await Promise.allSettled([1, 2, 3].map(() => anular(retiro.id))))).toBe(1);
+  expect(await saldo()).toBe("1000.00");
+  const reverso = await anular(deposito.id);
+  expect(reverso.monto.toFixed(2)).toBe("-1000.00");
+  expect(await saldo()).toBe("0.00");
+  await expect(anular(reverso.id)).rejects.toThrow("NO_REVERSABLE");
 });
 
 describe("interés mensual", () => {

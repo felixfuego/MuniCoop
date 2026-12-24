@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { MENSAJE_SIN_PERMISO } from "@/lib/prestamos/aprobacion";
 import { montoSchema } from "@/lib/validaciones/monto";
+import { formatearLempiras } from "@/lib/utils";
+import { SaldoSuperaAprobadoError } from "@/server/services/refinanciamiento.service";
 import { requireStaff } from "@/lib/auth/session";
 import {
   cancelarPrestamo,
@@ -18,13 +20,17 @@ export type PrestamoFormState = { error: string } | { success: string } | undefi
 const solicitudSchema = z.object({
   socioId: z.string().min(1),
   montoSolicitado: montoSchema,
-  plazoAnios: z.coerce.number().int().positive("El plazo en años debe ser un entero positivo"),
+  tipoPrestamoId: z.string().min(1, "Elige un tipo de préstamo"),
   mesesAPagar: z.coerce.number().int().positive("Los meses a pagar deben ser un entero positivo"),
-  tasaInteresMensual: z.coerce.number().min(0).max(1, "La tasa mensual debe ser un decimal, ej. 0.015"),
-  tasaInteresAnual: z.coerce.number().min(0).max(1, "La tasa anual debe ser un decimal, ej. 0.18"),
-  porcentajeGastosAdministrativos: z.coerce.number().min(0).max(1),
-  comisionDesembolso: z.coerce.number().min(0),
 });
+
+const ERRORES_SOLICITUD: Record<string, string> = {
+  DEDUCCIONES_EXCEDEN_MONTO: "Los gastos y la comisión no pueden ser iguales o mayores que el préstamo.",
+  SIN_NIVELES_CONFIGURADOS: "No hay niveles de aprobación configurados.",
+  TIPO_NO_DISPONIBLE: "Ese tipo de préstamo ya no está disponible.",
+  PLAZO_EXCEDE_MAXIMO: "El plazo supera el máximo de ese tipo de préstamo.",
+  MONTO_EXCEDE_MAXIMO: "El monto supera el máximo de ese tipo de préstamo.",
+};
 
 export async function crearSolicitudPrestamoAction(
   _prevState: PrestamoFormState,
@@ -42,11 +48,9 @@ export async function crearSolicitudPrestamoAction(
     const prestamo = await crearSolicitudPrestamo(parsed.data, usuario.id);
     prestamoId = prestamo.id;
   } catch (error) {
-    if (error instanceof Error && error.message === "DEDUCCIONES_EXCEDEN_MONTO") {
-      return { error: "Los gastos y la comisión no pueden ser iguales o mayores que el préstamo." };
-    }
-    if (!(error instanceof Error && error.message === "SIN_NIVELES_CONFIGURADOS")) throw error;
-    return { error: "No se pudo crear la solicitud. Verifica la configuración de niveles de aprobación." };
+    const mensaje = error instanceof Error ? ERRORES_SOLICITUD[error.message] : undefined;
+    if (!mensaje) throw error;
+    return { error: mensaje };
   }
 
   redirect(`/backoffice/prestamos/${prestamoId}`);
@@ -59,8 +63,8 @@ function mensajeError(error: unknown): string {
     }
     if (error.message === "ESTADO_INVALIDO") return "El préstamo ya cambió de estado. Actualiza la página.";
     if (error.message === "NO_CANCELABLE") return "Este préstamo ya no se puede cancelar.";
-    if (error.message === "SALDO_SUPERA_APROBADO") {
-      return "El saldo del préstamo anterior ahora es mayor que el monto aprobado. Cancela esta solicitud y crea otra.";
+    if (error instanceof SaldoSuperaAprobadoError) {
+      return `El saldo del préstamo anterior subió después de aprobarse. Cobra primero ${formatearLempiras(error.diferencia)} en ese préstamo y vuelve a aplicar.`;
     }
     if (error.message === "ORIGEN_NO_ACTIVO" || error.message === "SIN_SALDO_PENDIENTE") {
       return "El préstamo anterior ya no tiene saldo por refinanciar. Cancela esta solicitud.";

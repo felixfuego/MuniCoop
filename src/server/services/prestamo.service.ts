@@ -3,16 +3,25 @@ import { Prisma, type MetodoPago } from "@/generated/prisma/client";
 import {
   aplicarAbonoCapitalExtraordinario,
   calcularMaximoAbono,
+  estaVencida,
   generarTablaAmortizacion,
 } from "@/lib/amortizacion/engine";
 import { motivoNoPuedeDecidir, motivoNoPuedeDesembolsar } from "@/lib/prestamos/aprobacion";
 import { puedeTransicionar } from "@/lib/prestamos/estados";
 import { registrarAuditoria } from "@/server/services/audit.service";
-import { aCuotaCalculada, bloquearPrestamo, CUOTA_SIN_PAGAR } from "@/server/services/cuotas";
+import {
+  aCuotaCalculada,
+  bloquearPrestamo,
+  CUOTA_SIN_PAGAR,
+  respaldarCuotas,
+  siguienteRecibo,
+  sincronizarEstados,
+} from "@/server/services/cuotas";
 import {
   obtenerNivelesRequeridos,
   obtenerNivelesVigentes,
 } from "@/server/services/nivelesAprobacion.service";
+import { condicionesDeTipo } from "@/server/services/tipoPrestamo.service";
 import { trasladarSaldo } from "@/server/services/refinanciamiento.service";
 import { notificarDecisionPrestamo, notificarDesembolsoPrestamo } from "@/server/services/notificaciones.service";
 
@@ -31,50 +40,46 @@ export class AbonoExcedeSaldoError extends Error {
 
 export interface CrearSolicitudPrestamoInput {
   socioId: string;
+  tipoPrestamoId: string;
   montoSolicitado: number;
-  plazoAnios: number;
   mesesAPagar: number;
-  tasaInteresMensual: number;
-  tasaInteresAnual: number;
-  porcentajeGastosAdministrativos: number;
-  comisionDesembolso: number;
 }
 
 export async function crearSolicitudPrestamo(
   input: CrearSolicitudPrestamoInput,
   solicitadoPorId: string,
 ) {
-  const montoSolicitado = new Prisma.Decimal(input.montoSolicitado);
-  const porcentajeGastos = new Prisma.Decimal(input.porcentajeGastosAdministrativos);
-  const comisionDesembolso = new Prisma.Decimal(input.comisionDesembolso);
+  return db.$transaction(async (tx) => {
+    const { tipo, datos } = await condicionesDeTipo(tx, input);
+    const montoSolicitado = new Prisma.Decimal(input.montoSolicitado);
+    if (tipo.montoMaximo && montoSolicitado.greaterThan(tipo.montoMaximo)) {
+      throw new Error("MONTO_EXCEDE_MAXIMO");
+    }
 
-  const gastosAdministrativos = montoSolicitado.times(porcentajeGastos).toDecimalPlaces(2);
-  const montoADepositar = montoSolicitado.minus(gastosAdministrativos).minus(comisionDesembolso);
+    const gastosAdministrativos = montoSolicitado
+      .times(datos.porcentajeGastosAdministrativos)
+      .toDecimalPlaces(2);
+    const montoADepositar = montoSolicitado
+      .minus(gastosAdministrativos)
+      .minus(datos.comisionDesembolso);
+    if (montoADepositar.lessThanOrEqualTo(0)) {
+      throw new Error("DEDUCCIONES_EXCEDEN_MONTO");
+    }
 
-  if (montoADepositar.lessThanOrEqualTo(0)) {
-    throw new Error("DEDUCCIONES_EXCEDEN_MONTO");
-  }
-
-  const niveles = await obtenerNivelesRequeridos(montoSolicitado);
-  const nivelAprobacionRequerido = niveles.at(-1)!.nivel;
-
-  return db.prestamo.create({
-    data: {
-      socioId: input.socioId,
-      solicitadoPorId,
-      montoSolicitado,
-      plazoAnios: input.plazoAnios,
-      mesesAPagar: input.mesesAPagar,
-      tasaInteresMensual: input.tasaInteresMensual,
-      tasaInteresAnual: input.tasaInteresAnual,
-      porcentajeGastosAdministrativos: porcentajeGastos,
-      gastosAdministrativos,
-      comisionDesembolso,
-      montoADepositar,
-      nivelAprobacionRequerido,
-      nivelAprobacionActual: niveles[0].nivel,
-      estado: "EN_APROBACION",
-    },
+    const niveles = await obtenerNivelesRequeridos(montoSolicitado, tx);
+    return tx.prestamo.create({
+      data: {
+        ...datos,
+        socioId: input.socioId,
+        solicitadoPorId,
+        montoSolicitado,
+        gastosAdministrativos,
+        montoADepositar,
+        nivelAprobacionRequerido: niveles.at(-1)!.nivel,
+        nivelAprobacionActual: niveles[0].nivel,
+        estado: "EN_APROBACION",
+      },
+    });
   });
 }
 
@@ -101,7 +106,15 @@ export async function obtenerPrestamoPorId(prestamoId: string) {
         orderBy: { nivel: "asc" },
       },
       cuotas: { orderBy: { numeroCuota: "asc" } },
-      abonosCapital: { orderBy: { createdAt: "desc" } },
+      tipoPrestamo: { select: { nombre: true } },
+      pagos: {
+        omit: { respaldo: true },
+        include: {
+          registradoPor: { select: { nombre: true, apellido: true } },
+          abonoCapital: { select: { mesesReducidos: true } },
+        },
+        orderBy: { numeroRecibo: "desc" },
+      },
       prestamoOrigen: { select: { id: true } },
       refinanciamientos: { select: { id: true, estado: true }, orderBy: { createdAt: "desc" } },
     },
@@ -260,6 +273,7 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
       tasaMensual: prestamo.tasaInteresMensual,
       meses: prestamo.mesesAPagar,
       fechaInicio: fechaDesembolso,
+      metodo: prestamo.metodoInteres,
     });
 
     await tx.cuotaAmortizacion.createMany({
@@ -346,6 +360,11 @@ export async function registrarAbonoCapitalExtraordinario(args: {
     });
     const cuotasAntes = cuotasDb.map(aCuotaCalculada);
 
+    // Primero lo vencido: un abono a capital no puede saltarse la mora ni el interés que ya se deben.
+    if (cuotasAntes.some((c) => estaVencida(c, ahora))) {
+      throw new Error("TIENE_CUOTAS_VENCIDAS");
+    }
+
     const maximo = calcularMaximoAbono(cuotasAntes, ahora);
     if (maximo.lessThanOrEqualTo(0)) {
       throw new Error("SIN_CUOTAS_POR_VENCER");
@@ -359,26 +378,44 @@ export async function registrarAbonoCapitalExtraordinario(args: {
       cuotasPendientes: cuotasAntes,
       montoAbono: montoAbono.toString(),
       fecha: ahora,
+      metodo: prestamo.metodoInteres,
+      tasaMensual: prestamo.tasaInteresMensual.toString(),
     });
 
-    const numerosQueQuedan = cuotasDespues.map((c) => c.numero);
-    await tx.cuotaAmortizacion.deleteMany({
-      where: {
-        prestamoId: prestamo.id,
-        estado: { in: CUOTA_SIN_PAGAR },
-        numeroCuota: { notIn: numerosQueQuedan },
-      },
-    });
-    for (const c of cuotasDespues) {
-      await tx.cuotaAmortizacion.update({
-        where: { prestamoId_numeroCuota: { prestamoId: prestamo.id, numeroCuota: c.numero } },
-        data: {
-          abonoCapital: c.abonoCapital.toFixed(2),
-          abonoInteres: c.abonoInteres.toFixed(2),
-          cuota: c.cuota.toFixed(2),
-          saldoPendiente: c.saldoPendiente.toFixed(2),
-        },
-      });
+    const quedan = new Map(cuotasDespues.map((c) => [c.numero, c]));
+    for (const cuota of cuotasDb) {
+      const nueva = quedan.get(cuota.numeroCuota);
+      if (nueva) {
+        // El motor trabaja con lo que falta; la cuota guarda el total con lo ya pagado.
+        const abonoCapital = cuota.capitalPagado.plus(nueva.abonoCapital.toString());
+        const abonoInteres = cuota.interesPagado.plus(nueva.abonoInteres.toString());
+        await tx.cuotaAmortizacion.update({
+          where: { id: cuota.id },
+          data: {
+            abonoCapital,
+            abonoInteres,
+            cuota: abonoCapital.plus(abonoInteres),
+            saldoPendiente: nueva.saldoPendiente.toFixed(2),
+          },
+        });
+      } else if (cuota.capitalPagado.plus(cuota.interesPagado).greaterThan(0)) {
+        // Tenía un pago parcial: queda pagada por lo que ya se cobró de ella.
+        await tx.cuotaAmortizacion.update({
+          where: { id: cuota.id },
+          data: {
+            abonoCapital: cuota.capitalPagado,
+            abonoInteres: cuota.interesPagado,
+            cuota: cuota.capitalPagado.plus(cuota.interesPagado),
+            saldoPendiente: 0,
+            estado: "PAGADA",
+          },
+        });
+      } else {
+        await tx.cuotaAmortizacion.update({
+          where: { id: cuota.id },
+          data: { estado: "ELIMINADA" },
+        });
+      }
     }
 
     const total = (cuotas: typeof cuotasAntes) =>
@@ -388,8 +425,19 @@ export async function registrarAbonoCapitalExtraordinario(args: {
     const mesesReducidos = cuotasAntes.length - cuotasDespues.length;
     const interesNoCobrado = saldoAntes.minus(saldoDespues).minus(montoAbono);
 
+    const capitalPorVencer = cuotasAntes.reduce(
+      (acc, c) => acc.plus(c.abonoCapital.toString()),
+      new Prisma.Decimal(0),
+    );
+    const aCapital = Prisma.Decimal.min(montoAbono, capitalPorVencer);
+
     const pago = await tx.pago.create({
+      omit: { respaldo: true },
       data: {
+        numeroRecibo: await siguienteRecibo(tx),
+        capital: aCapital,
+        interes: montoAbono.minus(aCapital),
+        respaldo: respaldarCuotas(cuotasDb),
         prestamoId: prestamo.id,
         monto: montoAbono,
         tipo: "ABONO_CAPITAL_EXTRAORDINARIO",
@@ -411,10 +459,7 @@ export async function registrarAbonoCapitalExtraordinario(args: {
       },
     });
 
-    const liquidado = cuotasDespues.length === 0;
-    if (liquidado) {
-      await tx.prestamo.update({ where: { id: prestamo.id }, data: { estado: "PAGADO" } });
-    }
+    const liquidado = (await sincronizarEstados(tx, prestamo.id, ahora)) === "PAGADO";
 
     await registrarAuditoria(tx, {
       usuarioId: args.registradoPorId,

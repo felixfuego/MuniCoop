@@ -1,9 +1,13 @@
+import { puedeAnular } from "@/lib/auth/permisos";
 import { requireStaff } from "@/lib/auth/session";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { MovimientoForm } from "@/components/forms/movimiento-form";
 import { MovimientosTable } from "@/components/tables/movimientos-table";
-import { registrarMovimientoAhorroAction } from "@/server/actions/ahorros.actions";
+import {
+  registrarMovimientoAhorroAction,
+  reversarMovimientoAhorroAction,
+} from "@/server/actions/ahorros.actions";
 import { obtenerCuentaAhorroConMovimientos } from "@/server/services/cuentaAhorro.service";
 import { formatearLempiras } from "@/lib/utils";
 
@@ -12,7 +16,7 @@ export default async function CuentaAhorroPage({
 }: {
   params: Promise<{ cuentaId: string }>;
 }) {
-  await requireStaff();
+  const usuario = await requireStaff();
   const { cuentaId } = await params;
   const cuenta = await obtenerCuentaAhorroConMovimientos(cuentaId);
 
@@ -39,7 +43,14 @@ export default async function CuentaAhorroPage({
         socioId={cuenta.socio.id}
       />
 
-      <MovimientosTable movimientos={cuenta.movimientos} />
+      <MovimientosTable
+        movimientos={cuenta.movimientos}
+        anular={
+          puedeAnular(usuario.rol)
+            ? { usuarioId: usuario.id, action: reversarMovimientoAhorroAction }
+            : undefined
+        }
+      />
     </div>
   );
 }

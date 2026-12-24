@@ -1,31 +1,26 @@
 "use client";
 
 import { useActionState } from "react";
+import { CondicionesPrestamo, type OpcionTipo } from "@/components/forms/condiciones-prestamo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useFormValues } from "@/hooks/use-form-values";
 import { crearSolicitudPrestamoAction } from "@/server/actions/prestamos.actions";
 
-export function PrestamoForm({ socioId }: { socioId: string }) {
+export function PrestamoForm({ socioId, tipos }: { socioId: string; tipos: OpcionTipo[] }) {
   const [state, formAction, isPending] = useActionState(crearSolicitudPrestamoAction, undefined);
-
-  const { values, handleChange } = useFormValues({
+  const { values, setValue, handleChange } = useFormValues({
     montoSolicitado: "",
-    plazoAnios: "",
+    tipoPrestamoId: tipos[0]?.id ?? "",
     mesesAPagar: "",
-    tasaInteresMensual: "",
-    tasaInteresAnual: "",
-    porcentajeGastosAdministrativos: "0.02",
-    comisionDesembolso: "",
   });
 
   return (
     <form action={formAction} className="max-w-2xl space-y-4">
       <input type="hidden" name="socioId" value={socioId} />
-
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
+        <div className="space-y-2 sm:col-span-2">
           <Label htmlFor="montoSolicitado">Préstamo solicitado (L.)</Label>
           <Input
             id="montoSolicitado"
@@ -38,91 +33,16 @@ export function PrestamoForm({ socioId }: { socioId: string }) {
             required
           />
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="plazoAnios">Plazo del crédito (años)</Label>
-          <Input
-            id="plazoAnios"
-            name="plazoAnios"
-            type="number"
-            step="1"
-            min="1"
-            value={values.plazoAnios}
-            onChange={handleChange}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="mesesAPagar">Meses a pagar</Label>
-          <Input
-            id="mesesAPagar"
-            name="mesesAPagar"
-            type="number"
-            step="1"
-            min="1"
-            value={values.mesesAPagar}
-            onChange={handleChange}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="tasaInteresMensual">Tasa de interés mensual (ej. 0.015 = 1.5%)</Label>
-          <Input
-            id="tasaInteresMensual"
-            name="tasaInteresMensual"
-            type="number"
-            step="0.0001"
-            min="0"
-            max="1"
-            value={values.tasaInteresMensual}
-            onChange={handleChange}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="tasaInteresAnual">Tasa de interés anual (ej. 0.18 = 18%)</Label>
-          <Input
-            id="tasaInteresAnual"
-            name="tasaInteresAnual"
-            type="number"
-            step="0.0001"
-            min="0"
-            max="1"
-            value={values.tasaInteresAnual}
-            onChange={handleChange}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="porcentajeGastosAdministrativos">Gastos administrativos (ej. 0.02 = 2%)</Label>
-          <Input
-            id="porcentajeGastosAdministrativos"
-            name="porcentajeGastosAdministrativos"
-            type="number"
-            step="0.0001"
-            min="0"
-            max="1"
-            value={values.porcentajeGastosAdministrativos}
-            onChange={handleChange}
-            required
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="comisionDesembolso">Comisión por desembolso (L.)</Label>
-          <Input
-            id="comisionDesembolso"
-            name="comisionDesembolso"
-            type="number"
-            step="0.01"
-            min="0"
-            value={values.comisionDesembolso}
-            onChange={handleChange}
-            required
-          />
-        </div>
+        <CondicionesPrestamo
+          tipos={tipos}
+          tipoId={values.tipoPrestamoId}
+          meses={values.mesesAPagar}
+          monto={Number(values.montoSolicitado)}
+          onTipo={(v) => setValue("tipoPrestamoId", v)}
+          onMeses={(v) => setValue("mesesAPagar", v)}
+        />
       </div>
-
       {state && "error" in state && <p className="text-sm text-destructive">{state.error}</p>}
-
       <Button type="submit" disabled={isPending}>
         {isPending ? "Enviando..." : "Enviar solicitud"}
       </Button>

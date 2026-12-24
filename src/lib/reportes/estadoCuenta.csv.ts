@@ -1,4 +1,5 @@
 import type { EstadoCuentaSocio } from "@/server/services/estadoCuenta.service";
+import { totalPagado } from "@/lib/reportes/totalPagado";
 import { formatearFecha, formatearLempiras } from "@/lib/utils";
 
 function celda(valor: unknown): string {
@@ -51,7 +52,7 @@ export function generarEstadoCuentaCsv(socio: EstadoCuentaSocio): string {
         `Solicitado: ${formatearFecha(prestamo.fechaSolicitud)}`,
       ]),
     );
-    lineas.push(fila(["Cuota #", "Vencimiento", "Abono capital", "Abono interés", "Cuota", "Saldo pendiente", "Estado"]));
+    lineas.push(fila(["Cuota #", "Vencimiento", "Abono capital", "Abono interés", "Cuota", "Pagado", "Saldo pendiente", "Estado"]));
     for (const cuota of prestamo.cuotas) {
       lineas.push(
         fila([
@@ -60,6 +61,7 @@ export function generarEstadoCuentaCsv(socio: EstadoCuentaSocio): string {
           formatearLempiras(cuota.abonoCapital),
           formatearLempiras(cuota.abonoInteres),
           formatearLempiras(cuota.cuota),
+          formatearLempiras(totalPagado(cuota)),
           formatearLempiras(cuota.saldoPendiente),
           cuota.estado,
         ]),

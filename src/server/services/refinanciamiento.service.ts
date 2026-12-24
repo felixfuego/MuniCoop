@@ -1,19 +1,29 @@
 import { db } from "@/lib/db";
 import { Prisma, type Prestamo } from "@/generated/prisma/client";
 import { calcularSaldoRefinanciable } from "@/lib/amortizacion/engine";
+import { calcularDeuda } from "@/lib/cobro/engine";
 import { registrarAuditoria } from "@/server/services/audit.service";
-import { aCuotaCalculada, bloquearPrestamo, CUOTA_SIN_PAGAR } from "@/server/services/cuotas";
+import {
+  aCuotaCalculada,
+  aCuotaPorCobrar,
+  bloquearPrestamo,
+  CUOTA_SIN_PAGAR,
+} from "@/server/services/cuotas";
+import { condicionesDeTipo } from "@/server/services/tipoPrestamo.service";
 import { obtenerNivelesRequeridos } from "@/server/services/nivelesAprobacion.service";
 
 export interface RefinanciarPrestamoInput {
   prestamoOrigenId: string;
-  tasaInteresMensual: number;
-  tasaInteresAnual: number;
-  plazoAnios: number;
+  tipoPrestamoId: string;
   mesesAPagar: number;
-  porcentajeGastosAdministrativos: number;
-  comisionDesembolso: number;
   motivo?: string;
+}
+
+/** El saldo creció después de la aprobación; hay que cobrar `diferencia` antes de aplicar. */
+export class SaldoSuperaAprobadoError extends Error {
+  constructor(readonly diferencia: string) {
+    super("SALDO_SUPERA_APROBADO");
+  }
 }
 
 /** Saldo que pasaría hoy a un préstamo nuevo. El préstamo debe estar bloqueado por quien llama. */
@@ -29,8 +39,15 @@ async function obtenerSaldoATrasladar(tx: Prisma.TransactionClient, prestamoId: 
     throw new Error("ORIGEN_NO_ACTIVO");
   }
 
-  const saldo = calcularSaldoRefinanciable(original.cuotas.map(aCuotaCalculada), new Date());
-  if (saldo.total.lessThanOrEqualTo(0)) {
+  const ahora = new Date();
+  const saldo = calcularSaldoRefinanciable(original.cuotas.map(aCuotaCalculada), ahora);
+  const { mora } = calcularDeuda(
+    original.cuotas.map(aCuotaPorCobrar),
+    { tasaMoraMensual: original.tasaMoraMensual.toString(), diasGracia: original.diasGracia },
+    ahora,
+  ).total;
+  const total = saldo.total.plus(mora);
+  if (total.lessThanOrEqualTo(0)) {
     throw new Error("SIN_SALDO_PENDIENTE");
   }
 
@@ -38,7 +55,8 @@ async function obtenerSaldoATrasladar(tx: Prisma.TransactionClient, prestamoId: 
     original,
     capital: new Prisma.Decimal(saldo.capital.toFixed(2)),
     interes: new Prisma.Decimal(saldo.interes.toFixed(2)),
-    total: new Prisma.Decimal(saldo.total.toFixed(2)),
+    mora: new Prisma.Decimal(mora.toFixed(2)),
+    total: new Prisma.Decimal(total.toFixed(2)),
   };
 }
 
@@ -63,23 +81,20 @@ export async function solicitarRefinanciamiento(
     if (abiertas > 0) throw new Error("REFINANCIAMIENTO_EN_TRAMITE");
 
     const { original, total } = await obtenerSaldoATrasladar(tx, input.prestamoOrigenId);
-    const porcentajeGastos = new Prisma.Decimal(input.porcentajeGastosAdministrativos);
+    const { datos } = await condicionesDeTipo(tx, input);
     const niveles = await obtenerNivelesRequeridos(total, tx);
 
     const nuevo = await tx.prestamo.create({
       data: {
+        ...datos,
         socioId: original.socioId,
         solicitadoPorId,
         prestamoOrigenId: original.id,
         motivoRefinanciamiento: input.motivo || null,
         montoSolicitado: total,
-        plazoAnios: input.plazoAnios,
-        mesesAPagar: input.mesesAPagar,
-        tasaInteresMensual: input.tasaInteresMensual,
-        tasaInteresAnual: input.tasaInteresAnual,
-        porcentajeGastosAdministrativos: porcentajeGastos,
-        gastosAdministrativos: total.times(porcentajeGastos).toDecimalPlaces(2),
-        comisionDesembolso: input.comisionDesembolso,
+        gastosAdministrativos: total
+          .times(datos.porcentajeGastosAdministrativos)
+          .toDecimalPlaces(2),
         // El dinero no se entrega: paga el préstamo anterior.
         montoADepositar: 0,
         nivelAprobacionRequerido: niveles.at(-1)!.nivel,
@@ -110,12 +125,12 @@ export async function trasladarSaldo(
 ): Promise<Prisma.Decimal> {
   const origenId = nuevo.prestamoOrigenId!;
   await bloquearPrestamo(tx, origenId);
-  const { original, capital, interes, total } = await obtenerSaldoATrasladar(tx, origenId);
+  const { original, capital, interes, mora, total } = await obtenerSaldoATrasladar(tx, origenId);
 
   // Entre la solicitud y hoy el saldo pudo bajar (abonos) o subir (venció otra
-  // cuota). Si subió, supera lo aprobado y hace falta una solicitud nueva.
+  // cuota o corrió la mora). Si subió, la diferencia se cobra antes de aplicar.
   if (total.greaterThan(nuevo.montoSolicitado)) {
-    throw new Error("SALDO_SUPERA_APROBADO");
+    throw new SaldoSuperaAprobadoError(total.minus(nuevo.montoSolicitado).toFixed(2));
   }
 
   await tx.cuotaAmortizacion.updateMany({
@@ -129,6 +144,7 @@ export async function trasladarSaldo(
       prestamoNuevoId: nuevo.id,
       saldoCapitalPendiente: capital,
       saldoInteresPendiente: interes,
+      saldoMoraPendiente: mora,
       montoTotalRefinanciado: total,
       motivo: nuevo.motivoRefinanciamiento,
       aprobadoPorId: nuevo.aprobadoPorId!,

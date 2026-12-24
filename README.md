@@ -96,8 +96,12 @@ npx playwright install --with-deps chromium
 ## Reglas de negocio
 
 - **Personas distintas:** quien solicita un préstamo no lo aprueba, nadie firma dos niveles y quien solicitó o aprobó no desembolsa. También aplica al administrador. Hacen falta al menos 3 personas para un préstamo de un nivel, 4 para dos y 5 para tres. Un rol superior puede cubrir un nivel inferior.
-- **Abono a capital:** baja el capital desde la última cuota; el interés de las cuotas eliminadas no se cobra. Las cuotas vencidas no se tocan y la cuota en curso conserva su interés.
-- **Refinanciamiento:** es una solicitud que pasa por aprobación. Traslada el capital pendiente y el interés de las cuotas vencidas, no el futuro. Los gastos y la comisión se cobran aparte.
+- **Abono a capital:** baja el capital desde la última cuota; el interés de las cuotas eliminadas no se cobra. Si hay cuotas vencidas, primero se cobran. La cuota en curso conserva su interés.
+- **Refinanciamiento:** es una solicitud que pasa por aprobación. Traslada el capital pendiente y el interés de las cuotas vencidas y la mora, no el interés futuro. Los gastos y la comisión se cobran aparte, en el préstamo nuevo.
+- **Tipos de préstamo:** definen interés (fijo o sobre saldo), plazo, cargos, mora y gracia. Cada préstamo guarda su copia; cambiar un tipo no altera los existentes.
+- **Cobro:** desde la cuota más antigua, primero mora, luego interés y después capital. Lo que sobra adelanta cuotas con su interés.
+- **Mora:** capital vencido de cada cuota × mora mensual ÷ 30 × días de atraso, sin contar los días de gracia. No genera interés sobre la mora.
+- **Anulaciones:** las autoriza un aprobador, gerencia o administrador distinto de quien registró, con motivo. De los pagos de un préstamo solo se anula el último; todo vuelve a como estaba antes.
 - **Acceso:** 5 intentos cada 15 minutos por cuenta. Las contraseñas temporales se cambian al entrar. Desactivar un usuario o restablecer su contraseña cierra sus sesiones.
 
 ## Jobs programados
@@ -107,6 +111,7 @@ Dos endpoints protegidos por `JOB_SECRET` (header `x-job-secret`), pensados para
 | Endpoint | Frecuencia sugerida | Qué hace |
 |---|---|---|
 | `POST /api/jobs/acumular-interes` | Mensual, a inicio de mes | Paga el interés del último mes terminado (hora de Honduras) en ahorros y aportaciones. Se puede repetir sin riesgo: cada cuenta recibe cada mes una sola vez, y si alguna falló, la siguiente corrida la completa |
+| `POST /api/jobs/actualizar-mora` | Diaria, de madrugada | Marca las cuotas vencidas y los préstamos en mora. El monto de la mora no depende de esta tarea: se calcula al cobrar |
 | `POST /api/jobs/notificar-cuotas` | Diaria | Envía un email a los socios con cuotas de préstamo que vencen en los próximos 3 días |
 
 ```bash

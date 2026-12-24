@@ -9,12 +9,8 @@ export type RefinanciamientoFormState = { error?: string } | undefined;
 
 const refinanciamientoSchema = z.object({
   prestamoOrigenId: z.string().min(1),
-  tasaInteresMensual: z.coerce.number().min(0).max(1),
-  tasaInteresAnual: z.coerce.number().min(0).max(1),
-  plazoAnios: z.coerce.number().int().positive(),
-  mesesAPagar: z.coerce.number().int().positive(),
-  porcentajeGastosAdministrativos: z.coerce.number().min(0).max(1),
-  comisionDesembolso: z.coerce.number().min(0),
+  tipoPrestamoId: z.string().min(1, "Elige un tipo de préstamo"),
+  mesesAPagar: z.coerce.number().int().positive("Los meses a pagar deben ser un entero positivo"),
   motivo: z.string().optional(),
 });
 
@@ -42,6 +38,12 @@ export async function refinanciarPrestamoAction(
     }
     if (error instanceof Error && error.message === "REFINANCIAMIENTO_EN_TRAMITE") {
       return { error: "Ya hay un refinanciamiento en trámite para este préstamo." };
+    }
+    if (error instanceof Error && error.message === "TIPO_NO_DISPONIBLE") {
+      return { error: "Ese tipo de préstamo ya no está disponible." };
+    }
+    if (error instanceof Error && error.message === "PLAZO_EXCEDE_MAXIMO") {
+      return { error: "El plazo supera el máximo de ese tipo de préstamo." };
     }
     if (error instanceof Error && error.message === "SIN_NIVELES_CONFIGURADOS") {
       return { error: "No hay niveles de aprobación configurados." };

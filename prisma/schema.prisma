@@ -47,7 +47,8 @@ model Usuario {
   prestamosAprobados         Prestamo[]             @relation("PrestamoAprobadoPor")
   prestamosDesembolsados     Prestamo[]             @relation("PrestamoDesembolsadoPor")
   aprobacionesPrestamo       AprobacionPrestamo[]
-  pagosRegistrados           Pago[]
+  pagosRegistrados           Pago[]                 @relation("PagoRegistradoPor")
+  pagosAnulados              Pago[]                 @relation("PagoAnuladoPor")
   abonosRegistrados          AbonoCapital[]
   refinanciamientosAprobados Refinanciamiento[]
   auditLogs                  AuditLog[]
@@ -171,6 +172,8 @@ enum TipoMovimiento {
   DEPOSITO
   RETIRO
   INTERES
+  /// Anula un depósito o un retiro mal registrado
+  REVERSO
 }
 
 model CuentaAhorro {
@@ -200,6 +203,11 @@ model MovimientoAhorro {
   registradoPorId String?
   registradoPor   Usuario?       @relation(fields: [registradoPorId], references: [id])
   createdAt       DateTime       @default(now())
+
+  /// Movimiento que este reverso anula
+  reversaAId   String?           @unique
+  reversaA     MovimientoAhorro? @relation("ReversoMovimientoAhorro", fields: [reversaAId], references: [id])
+  reversadoPor MovimientoAhorro? @relation("ReversoMovimientoAhorro")
 
   /// Mes pagado ("AAAA-MM"), solo en movimientos INTERES: impide pagar dos veces el mismo mes
   periodoInteres String?
@@ -236,6 +244,11 @@ model MovimientoAportacion {
   registradoPor      Usuario?         @relation(fields: [registradoPorId], references: [id])
   createdAt          DateTime         @default(now())
 
+  /// Movimiento que este reverso anula
+  reversaAId   String?               @unique
+  reversaA     MovimientoAportacion? @relation("ReversoMovimientoAportacion", fields: [reversaAId], references: [id])
+  reversadoPor MovimientoAportacion? @relation("ReversoMovimientoAportacion")
+
   /// Mes pagado ("AAAA-MM"), solo en movimientos INTERES: impide pagar dos veces el mismo mes
   periodoInteres String?
 
@@ -262,6 +275,38 @@ model ConfiguracionInteres {
 // ---------------------------------------------------------------------------
 // Préstamos, aprobación multinivel y amortización
 // ---------------------------------------------------------------------------
+
+enum MetodoInteres {
+  /// Interés igual en cada cuota, calculado sobre el monto original
+  FIJO
+  /// Cuota nivelada, con interés sobre el capital que falta pagar
+  SOBRE_SALDO
+}
+
+/// Condiciones con que se ofrecen los préstamos. Cada préstamo guarda su propia
+/// copia, así que cambiar un tipo no altera los que ya existen.
+model TipoPrestamo {
+  id                              String        @id @default(cuid())
+  nombre                          String        @unique
+  metodoInteres                   MetodoInteres
+  tasaInteresMensual              Decimal       @db.Decimal(6, 4)
+  plazoMaximoMeses                Int
+  /// null = sin tope
+  montoMaximo                     Decimal?      @db.Decimal(12, 2)
+  porcentajeGastosAdministrativos Decimal       @db.Decimal(6, 4)
+  comisionDesembolso              Decimal       @db.Decimal(12, 2)
+  /// Recargo mensual sobre el capital vencido; se cobra por día (tasa / 30)
+  tasaMoraMensual                 Decimal       @db.Decimal(6, 4)
+  /// Días de atraso que no generan mora
+  diasGracia                      Int
+  activo                          Boolean       @default(true)
+  createdAt                       DateTime      @default(now())
+  updatedAt                       DateTime      @updatedAt
+
+  prestamos Prestamo[]
+
+  @@map("tipos_prestamo")
+}
 
 enum EstadoPrestamo {
   SOLICITADO
@@ -306,6 +351,12 @@ model Prestamo {
   gastosAdministrativos           Decimal? @db.Decimal(12, 2)
   comisionDesembolso              Decimal  @db.Decimal(12, 2)
   montoADepositar                 Decimal? @db.Decimal(12, 2)
+
+  tipoPrestamoId  String?
+  tipoPrestamo    TipoPrestamo? @relation(fields: [tipoPrestamoId], references: [id])
+  metodoInteres   MetodoInteres @default(FIJO)
+  tasaMoraMensual Decimal       @default(0) @db.Decimal(6, 4)
+  diasGracia      Int           @default(0)
 
   nivelAprobacionRequerido Int @default(1)
   nivelAprobacionActual    Int @default(1)
@@ -365,23 +416,32 @@ enum EstadoCuota {
   VENCIDA
   /// Quedó sin efecto porque su saldo pasó a un préstamo nuevo
   REFINANCIADA
+  /// Ya no se cobra: un abono a capital acortó el plazo
+  ELIMINADA
 }
 
 model CuotaAmortizacion {
-  id               String      @id @default(cuid())
-  prestamoId       String
-  prestamo         Prestamo    @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
-  numeroCuota      Int
-  fechaVencimiento DateTime
-  abonoCapital     Decimal     @db.Decimal(12, 2)
-  abonoInteres     Decimal     @db.Decimal(12, 2)
-  cuota            Decimal     @db.Decimal(12, 2)
-  saldoPendiente   Decimal     @db.Decimal(12, 2)
-  estado           EstadoCuota @default(PENDIENTE)
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id                 String      @id @default(cuid())
+  prestamoId         String
+  prestamo           Prestamo    @relation(fields: [prestamoId], references: [id], onDelete: Cascade)
+  numeroCuota        Int
+  fechaVencimiento   DateTime
+  abonoCapital       Decimal     @db.Decimal(12, 2)
+  abonoInteres       Decimal     @db.Decimal(12, 2)
+  cuota              Decimal     @db.Decimal(12, 2)
+  saldoPendiente     Decimal     @db.Decimal(12, 2)
+  estado             EstadoCuota @default(PENDIENTE)
+  capitalPagado      Decimal     @default(0) @db.Decimal(12, 2)
+  interesPagado      Decimal     @default(0) @db.Decimal(12, 2)
+  moraPagada         Decimal     @default(0) @db.Decimal(12, 2)
+  /// Mora calculada hasta diasMoraCalculados. La de los días siguientes se calcula al cobrar.
+  moraGenerada       Decimal     @default(0) @db.Decimal(12, 2)
+  diasMoraCalculados Int         @default(0)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
 
-  pagos Pago[]
+  pagos        Pago[]
+  aplicaciones AplicacionPago[]
 
   @@unique([prestamoId, numeroCuota])
   @@map("cuotas_amortizacion")
@@ -391,6 +451,8 @@ enum TipoPago {
   CUOTA_NORMAL
   ABONO_CAPITAL_EXTRAORDINARIO
   PAGO_INICIAL
+  /// Gastos y comisión de un refinanciamiento, que no se descuentan de ningún desembolso
+  CARGOS_REFINANCIAMIENTO
 }
 
 enum MetodoPago {
@@ -412,12 +474,41 @@ model Pago {
   fecha               DateTime           @default(now())
   referencia          String?
   registradoPorId     String
-  registradoPor       Usuario            @relation(fields: [registradoPorId], references: [id])
+  registradoPor       Usuario            @relation("PagoRegistradoPor", fields: [registradoPorId], references: [id])
   createdAt           DateTime           @default(now())
 
-  abonoCapital AbonoCapital?
+  numeroRecibo Int     @unique
+  mora         Decimal @default(0) @db.Decimal(12, 2)
+  interes      Decimal @default(0) @db.Decimal(12, 2)
+  capital      Decimal @default(0) @db.Decimal(12, 2)
 
+  /// Cuotas sin pagar tal como estaban antes de este pago, para poder anularlo con exactitud
+  respaldo        Json?
+  anuladoEn       DateTime?
+  anuladoPorId    String?
+  anuladoPor      Usuario?  @relation("PagoAnuladoPor", fields: [anuladoPorId], references: [id])
+  motivoAnulacion String?
+
+  abonoCapital AbonoCapital?
+  aplicaciones AplicacionPago[]
+
+  @@index([prestamoId])
   @@map("pagos")
+}
+
+/// Cuánto de un pago fue a cada cuota.
+model AplicacionPago {
+  id      String            @id @default(cuid())
+  pagoId  String
+  pago    Pago              @relation(fields: [pagoId], references: [id], onDelete: Cascade)
+  cuotaId String
+  cuota   CuotaAmortizacion @relation(fields: [cuotaId], references: [id], onDelete: Cascade)
+  mora    Decimal           @db.Decimal(12, 2)
+  interes Decimal           @db.Decimal(12, 2)
+  capital Decimal           @db.Decimal(12, 2)
+
+  @@unique([pagoId, cuotaId])
+  @@map("aplicaciones_pago")
 }
 
 model AbonoCapital {
@@ -445,6 +536,7 @@ model Refinanciamiento {
   prestamoNuevo          Prestamo @relation("RefinanciamientoNuevo", fields: [prestamoNuevoId], references: [id])
   saldoCapitalPendiente  Decimal  @db.Decimal(12, 2)
   saldoInteresPendiente  Decimal  @db.Decimal(12, 2)
+  saldoMoraPendiente     Decimal  @default(0) @db.Decimal(12, 2)
   montoTotalRefinanciado Decimal  @db.Decimal(12, 2)
   motivo                 String?
   aprobadoPorId          String

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Banknote, LayoutDashboard, Settings, UserCog, Users } from "lucide-react";
+import { Banknote, LayoutDashboard, Percent, Settings, UserCog, Users } from "lucide-react";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import type { Rol } from "@/generated/prisma/client";
 
@@ -13,6 +13,7 @@ const NAV_BASE = [
 ];
 
 const NAV_ADMIN = [
+  { href: "/backoffice/tipos-prestamo", label: "Tipos de préstamo", icon: Percent },
   { href: "/backoffice/usuarios", label: "Usuarios", icon: UserCog },
   { href: "/backoffice/configuracion", label: "Configuración", icon: Settings },
 ];

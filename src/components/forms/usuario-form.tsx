@@ -28,6 +28,14 @@ export interface UsuarioFormValues {
   activo: boolean;
 }
 
+const ROLES = {
+  ADMIN: "Administrador",
+  CAJERO: "Cajero",
+  ANALISTA_CREDITO: "Analista de crédito",
+  APROBADOR: "Aprobador",
+  GERENCIA: "Gerencia",
+};
+
 export function UsuarioForm({ usuario }: { usuario?: UsuarioFormValues }) {
   const action = usuario ? actualizarUsuarioAction : crearUsuarioAction;
   const [state, formAction, isPending] = useActionState<UsuarioFormState, FormData>(
@@ -80,16 +88,21 @@ export function UsuarioForm({ usuario }: { usuario?: UsuarioFormValues }) {
 
         <div className="space-y-2">
           <Label htmlFor="rol">Rol</Label>
-          <Select name="rol" value={values.rol} onValueChange={(v) => setValue("rol", v ?? "")}>
+          <Select
+            name="rol"
+            items={ROLES}
+            value={values.rol}
+            onValueChange={(v) => setValue("rol", v ?? "")}
+          >
             <SelectTrigger id="rol">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ADMIN">Administrador</SelectItem>
-              <SelectItem value="CAJERO">Cajero</SelectItem>
-              <SelectItem value="ANALISTA_CREDITO">Analista de crédito</SelectItem>
-              <SelectItem value="APROBADOR">Aprobador</SelectItem>
-              <SelectItem value="GERENCIA">Gerencia</SelectItem>
+              {Object.entries(ROLES).map(([valor, etiqueta]) => (
+                <SelectItem key={valor} value={valor}>
+                  {etiqueta}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -113,6 +126,7 @@ export function UsuarioForm({ usuario }: { usuario?: UsuarioFormValues }) {
             <Label htmlFor="activo">Estado</Label>
             <Select
               name="activo"
+              items={{ true: "Activo", false: "Inactivo" }}
               value={values.activo}
               onValueChange={(v) => setValue("activo", v ?? "true")}
             >

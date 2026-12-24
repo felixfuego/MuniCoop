@@ -48,9 +48,14 @@ export function MovimientoForm({
       <input type="hidden" name="cuentaId" value={cuentaId} />
       <input type="hidden" name="socioId" value={socioId} />
 
-      <div className="space-y-2">
+      <div className="grid gap-2">
         <Label htmlFor="tipo">Movimiento</Label>
-        <Select name="tipo" value={values.tipo} onValueChange={(v) => setValue("tipo", v ?? "")}>
+        <Select
+          name="tipo"
+          items={{ DEPOSITO: "Depósito", RETIRO: "Retiro" }}
+          value={values.tipo}
+          onValueChange={(v) => setValue("tipo", v ?? "")}
+        >
           <SelectTrigger id="tipo" className="w-36">
             <SelectValue />
           </SelectTrigger>

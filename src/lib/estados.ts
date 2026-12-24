@@ -34,6 +34,7 @@ export const ESTADOS_CUOTA: Record<string, InfoEstado> = {
   PAGADA: { etiqueta: "Pagada", variante: "success" },
   VENCIDA: { etiqueta: "Vencida", variante: "destructive" },
   REFINANCIADA: { etiqueta: "Refinanciada", variante: "outline" },
+  ELIMINADA: { etiqueta: "Ya no se cobra", variante: "outline" },
 };
 export const infoEstadoCuota = crearResolvedor(ESTADOS_CUOTA);
 
@@ -48,6 +49,7 @@ export const TIPOS_MOVIMIENTO: Record<string, InfoEstado> = {
   DEPOSITO: { etiqueta: "Depósito", variante: "success" },
   RETIRO: { etiqueta: "Retiro", variante: "warning" },
   INTERES: { etiqueta: "Interés", variante: "outline" },
+  REVERSO: { etiqueta: "Anulación", variante: "destructive" },
 };
 export const infoTipoMovimiento = crearResolvedor(TIPOS_MOVIMIENTO);
 
@@ -60,4 +62,23 @@ export const infoDecisionAprobacion = crearResolvedor(DECISIONES_APROBACION);
 export const ESTADOS_USUARIO: Record<string, InfoEstado> = {
   ACTIVO: { etiqueta: "Activo", variante: "success" },
   INACTIVO: { etiqueta: "Inactivo", variante: "secondary" },
+};
+
+export const METODOS_PAGO: Record<string, string> = {
+  EFECTIVO: "Efectivo",
+  TRANSFERENCIA: "Transferencia",
+  CHEQUE: "Cheque",
+  DEDUCCION_PLANILLA: "Deducción de planilla",
+};
+
+export const TIPOS_PAGO: Record<string, string> = {
+  CUOTA_NORMAL: "Pago de cuotas",
+  ABONO_CAPITAL_EXTRAORDINARIO: "Abono a capital",
+  PAGO_INICIAL: "Pago inicial",
+  CARGOS_REFINANCIAMIENTO: "Gastos y comisión de refinanciamiento",
+};
+
+export const METODOS_INTERES: Record<string, string> = {
+  FIJO: "Fijo sobre el monto original",
+  SOBRE_SALDO: "Sobre saldo (cuota nivelada)",
 };

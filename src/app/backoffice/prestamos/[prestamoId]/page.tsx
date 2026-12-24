@@ -15,8 +15,13 @@ import { StaggerGrid, StaggerItem } from "@/components/motion/stagger-grid";
 import { requireStaff } from "@/lib/auth/session";
 import { MENSAJE_SIN_PERMISO } from "@/lib/prestamos/aprobacion";
 import { obtenerImpedimento, obtenerPrestamoPorId } from "@/server/services/prestamo.service";
-import { formatearFecha, formatearLempiras } from "@/lib/utils";
-import { infoDecisionAprobacion, infoEstadoPrestamo } from "@/lib/estados";
+import { CargosForm, CobroForm } from "@/components/forms/cobro-form";
+import { PagosTable } from "@/components/tables/pagos-table";
+import { puedeAnular } from "@/lib/auth/permisos";
+import { cargosPendientes, obtenerDeuda } from "@/server/services/cobro.service";
+import { aOpcionTipo, listarTiposPrestamo } from "@/server/services/tipoPrestamo.service";
+import { formatearFecha, formatearLempiras, formatearPorcentaje } from "@/lib/utils";
+import { infoDecisionAprobacion, infoEstadoPrestamo, METODOS_INTERES } from "@/lib/estados";
 
 const PRESTAMO_ACTIVO_O_MORA = new Set(["ACTIVO", "EN_MORA"]);
 
@@ -33,9 +38,29 @@ export default async function PrestamoDetallePage({
     notFound();
   }
 
-  const impedimento = await obtenerImpedimento(usuario.id, prestamo);
+  const [impedimento, deuda, tipos] = await Promise.all([
+    obtenerImpedimento(usuario.id, prestamo),
+    obtenerDeuda(prestamo.id),
+    listarTiposPrestamo({ soloActivos: true }),
+  ]);
+  const cargos = cargosPendientes(prestamo);
+  const ultimoPago = prestamo.pagos.find(
+    (p) => !p.anuladoEn && p.tipo !== "CARGOS_REFINANCIAMIENTO",
+  );
+  const anulables = new Set(
+    prestamo.pagos
+      .filter(
+        (p) =>
+          puedeAnular(usuario.rol) &&
+          !p.anuladoEn &&
+          p.registradoPorId !== usuario.id &&
+          (p.tipo === "CARGOS_REFINANCIAMIENTO" ||
+            (p.id === ultimoPago?.id && prestamo.estado !== "REFINANCIADO")),
+      )
+      .map((p) => p.id),
+  );
   const esRefinanciamiento = prestamo.prestamoOrigen !== null;
-  const puedeDesembolsar = usuario.rol === "ADMIN" || usuario.rol === "CAJERO";
+  const esCaja = usuario.rol === "ADMIN" || usuario.rol === "CAJERO";
   const refinanciamientoVigente = prestamo.refinanciamientos.find(
     (r) => r.estado !== "RECHAZADO" && r.estado !== "CANCELADO",
   );
@@ -89,10 +114,17 @@ export default async function PrestamoDetallePage({
               <CardTitle className="text-sm text-muted-foreground">Plazo</CardTitle>
             </CardHeader>
             <CardContent>
-              <p>{prestamo.plazoAnios} años · {prestamo.mesesAPagar} meses</p>
+              <p>
+                {prestamo.tipoPrestamo && `${prestamo.tipoPrestamo.nombre} · `}
+                {prestamo.mesesAPagar} meses
+              </p>
               <p className="text-sm text-muted-foreground">
-                {Number(prestamo.tasaInteresMensual) * 100}% mensual ·{" "}
-                {Number(prestamo.tasaInteresAnual) * 100}% anual
+                Interés {formatearPorcentaje(prestamo.tasaInteresMensual)} mensual,{" "}
+                {METODOS_INTERES[prestamo.metodoInteres].toLowerCase()}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Mora {formatearPorcentaje(prestamo.tasaMoraMensual)} mensual después de{" "}
+                {prestamo.diasGracia} días
               </p>
             </CardContent>
           </Card>
@@ -169,9 +201,9 @@ export default async function PrestamoDetallePage({
         )}
 
         {prestamo.estado === "APROBADO" &&
-          (!puedeDesembolsar || impedimento ? (
+          (!esCaja || impedimento ? (
             <p className="rounded-lg bg-muted p-3 text-sm">
-              {puedeDesembolsar && impedimento
+              {esCaja && impedimento
                 ? MENSAJE_SIN_PERMISO[impedimento]
                 : "Aprobado. Falta que caja o un administrador lo complete."}
             </p>
@@ -182,6 +214,84 @@ export default async function PrestamoDetallePage({
         {(prestamo.estado === "EN_APROBACION" || prestamo.estado === "APROBADO") &&
           usuario.rol !== "CAJERO" && <CancelarPrestamoForm prestamoId={prestamo.id} />}
       </section>
+
+      {(deuda || cargos.greaterThan(0) || prestamo.pagos.length > 0) && (
+        <>
+          <Separator />
+          <section className="space-y-3">
+            <h2 className="text-lg font-medium">Pagos</h2>
+            {deuda && (
+              <dl className="grid gap-4 rounded-lg border p-4 text-sm sm:grid-cols-3">
+                <div>
+                  <dt className="text-muted-foreground">Vencido</dt>
+                  <dd className="text-xl font-semibold tabular-nums">
+                    {formatearLempiras(deuda.vencido.total.toFixed(2))}
+                  </dd>
+                  <dd className="text-muted-foreground">
+                    {deuda.cuotasVencidas === 0
+                      ? "Está al día"
+                      : `${deuda.cuotasVencidas} cuota(s), ${deuda.diasAtraso} días de atraso · Mora ${formatearLempiras(deuda.vencido.mora.toFixed(2))}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Próxima cuota</dt>
+                  <dd className="text-xl font-semibold tabular-nums">
+                    {deuda.proxima ? formatearLempiras(deuda.proxima.total.toFixed(2)) : "—"}
+                  </dd>
+                  {deuda.proxima && (
+                    <dd className="text-muted-foreground">
+                      N.º {deuda.proxima.numero} · vence {formatearFecha(deuda.proxima.fechaVencimiento)}
+                    </dd>
+                  )}
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Para liquidar hoy</dt>
+                  <dd className="text-xl font-semibold tabular-nums">
+                    {formatearLempiras(deuda.paraLiquidar.toFixed(2))}
+                  </dd>
+                  <dd className="text-muted-foreground">
+                    Lo vencido se cobra aquí y el resto como abono a capital.
+                  </dd>
+                </div>
+              </dl>
+            )}
+            {deuda && esCaja && (
+              <>
+                <CobroForm
+                  key={prestamo.pagos.length}
+                  prestamoId={prestamo.id}
+                  sugerencias={[
+                    ...(deuda.cuotasVencidas > 0
+                      ? [{ etiqueta: "Todo lo vencido", monto: deuda.vencido.total.toFixed(2) }]
+                      : []),
+                    ...(deuda.proxima
+                      ? [
+                          {
+                            etiqueta:
+                              deuda.cuotasVencidas > 0
+                                ? "Lo vencido más la próxima cuota"
+                                : "Próxima cuota",
+                            monto: deuda.vencido.total.plus(deuda.proxima.total).toFixed(2),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+                <p className="text-sm text-muted-foreground">
+                  Se cubre primero la mora, luego el interés y después el capital, desde la cuota más
+                  antigua. Lo que sobre adelanta las cuotas siguientes con su interés.
+                </p>
+              </>
+            )}
+            {cargos.greaterThan(0) && esCaja && (
+              <CargosForm prestamoId={prestamo.id} monto={formatearLempiras(cargos)} />
+            )}
+            {prestamo.pagos.length > 0 && (
+              <PagosTable pagos={prestamo.pagos} anulables={anulables} />
+            )}
+          </section>
+        </>
+      )}
 
       <Separator />
 
@@ -198,22 +308,17 @@ export default async function PrestamoDetallePage({
             <h2 className="text-lg font-medium">Abono a capital extraordinario</h2>
             <p className="text-sm text-muted-foreground">
               El abono baja el capital desde la última cuota y acorta el plazo. El socio ya no paga
-              el interés de las cuotas eliminadas. La cuota mensual no cambia y las cuotas vencidas
-              se cobran aparte.
+              el interés de las cuotas eliminadas. La cuota mensual no cambia. Si hay cuotas vencidas,
+              primero se cobran.
             </p>
-            <AbonoCapitalForm prestamoId={prestamo.id} />
-
-            {prestamo.abonosCapital.length > 0 && (
-              <ul className="space-y-1 text-sm">
-                {prestamo.abonosCapital.map((a) => (
-                  <li key={a.id} className="flex items-center justify-between rounded-lg border p-2">
-                    <span>{formatearLempiras(a.monto)}</span>
-                    <span className="text-muted-foreground">
-                      {a.mesesReducidos} cuota(s) menos · {formatearFecha(a.createdAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            {deuda && deuda.cuotasVencidas > 0 ? (
+              <p className="rounded-lg bg-muted p-3 text-sm">
+                Cobra primero las cuotas vencidas. Después se puede abonar a capital.
+              </p>
+            ) : esCaja ? (
+              <AbonoCapitalForm prestamoId={prestamo.id} />
+            ) : (
+              <p className="rounded-lg bg-muted p-3 text-sm">Lo registra caja o un administrador.</p>
             )}
           </section>
 
@@ -222,8 +327,8 @@ export default async function PrestamoDetallePage({
           <section className="space-y-3">
             <h2 className="text-lg font-medium">Refinanciamiento</h2>
             <p className="text-sm text-muted-foreground">
-              Se traslada a un préstamo nuevo el capital pendiente y el interés de las cuotas
-              vencidas, no el interés futuro. La solicitud pasa por aprobación y este préstamo sigue
+              Se traslada a un préstamo nuevo el capital pendiente, el interés de las cuotas
+              vencidas y la mora, no el interés futuro. La solicitud pasa por aprobación y este préstamo sigue
               vigente hasta que se aplique.
             </p>
             {refinanciamientoVigente ? (
@@ -231,7 +336,7 @@ export default async function PrestamoDetallePage({
                 Ya hay un refinanciamiento en trámite para este préstamo.
               </p>
             ) : (
-              <RefinanciamientoForm prestamoOrigenId={prestamo.id} />
+              <RefinanciamientoForm prestamoOrigenId={prestamo.id} tipos={tipos.map(aOpcionTipo)} />
             )}
           </section>
         </>

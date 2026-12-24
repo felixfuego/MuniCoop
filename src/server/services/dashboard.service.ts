@@ -15,7 +15,7 @@ export async function obtenerResumenDashboard() {
           estado: { in: CUOTA_SIN_PAGAR },
           prestamo: { estado: { in: ["ACTIVO", "EN_MORA"] } },
         },
-        _sum: { abonoCapital: true },
+        _sum: { abonoCapital: true, capitalPagado: true },
       }),
     ]);
 
@@ -23,7 +23,9 @@ export async function obtenerResumenDashboard() {
     totalSocios,
     prestamosActivos,
     /** Capital que los socios todavía deben, sin intereses. */
-    carteraActiva: capital._sum.abonoCapital ?? new Prisma.Decimal(0),
+    carteraActiva: (capital._sum.abonoCapital ?? new Prisma.Decimal(0)).minus(
+      capital._sum.capitalPagado ?? 0,
+    ),
     prestamosEnAprobacion,
     totalAhorros: ahorros._sum.saldo ?? new Prisma.Decimal(0),
     totalAportaciones: aportaciones._sum.saldo ?? new Prisma.Decimal(0),

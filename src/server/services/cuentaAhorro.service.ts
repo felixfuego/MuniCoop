@@ -56,12 +56,73 @@ export async function registrarMovimientoAhorro(args: {
   });
 }
 
+/**
+ * Anula un depósito o retiro mal registrado con el movimiento contrario; el
+ * original se conserva. Lo autoriza alguien distinto de quien lo registró.
+ */
+export async function reversarMovimientoAhorro(args: {
+  movimientoId: string;
+  usuarioId: string;
+  motivo: string;
+}) {
+  const { cuentaAhorroId } = await db.movimientoAhorro.findUniqueOrThrow({
+    where: { id: args.movimientoId },
+  });
+
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE id = ${cuentaAhorroId} FOR UPDATE`;
+    const original = await tx.movimientoAhorro.findUniqueOrThrow({
+      where: { id: args.movimientoId },
+      include: { cuentaAhorro: true, reversadoPor: true },
+    });
+    if (original.tipo !== "DEPOSITO" && original.tipo !== "RETIRO") throw new Error("NO_REVERSABLE");
+    if (original.reversadoPor) throw new Error("YA_ANULADO");
+    if (original.registradoPorId === args.usuarioId) throw new Error("MISMA_PERSONA");
+
+    const { saldo } = original.cuentaAhorro;
+    if (original.tipo === "DEPOSITO" && original.monto.greaterThan(saldo)) {
+      throw new Error("SALDO_INSUFICIENTE");
+    }
+    const saldoResultante =
+      original.tipo === "DEPOSITO" ? saldo.minus(original.monto) : saldo.plus(original.monto);
+
+    await tx.cuentaAhorro.update({ where: { id: cuentaAhorroId }, data: { saldo: saldoResultante } });
+    const reverso = await tx.movimientoAhorro.create({
+      data: {
+        cuentaAhorroId,
+        tipo: "REVERSO",
+        // Con signo: negativo cuando quita un depósito.
+        monto: original.tipo === "DEPOSITO" ? original.monto.negated() : original.monto,
+        saldoResultante,
+        descripcion: args.motivo,
+        reversaAId: original.id,
+        registradoPorId: args.usuarioId,
+      },
+    });
+    await registrarAuditoria(tx, {
+      usuarioId: args.usuarioId,
+      accion: "REVERSAR_MOVIMIENTO_AHORRO",
+      entidad: "CuentaAhorro",
+      entidadId: cuentaAhorroId,
+      detalle: {
+        movimientoId: original.id,
+        monto: original.monto.toString(),
+        motivo: args.motivo,
+      },
+    });
+    return reverso;
+  });
+}
+
 export async function obtenerCuentaAhorroConMovimientos(cuentaId: string) {
   return db.cuentaAhorro.findUnique({
     where: { id: cuentaId },
     include: {
       socio: { select: { id: true, nombres: true, apellidos: true, numeroSocio: true } },
-      movimientos: { orderBy: { fecha: "desc" } },
+      movimientos: {
+        orderBy: { fecha: "desc" },
+        include: { reversadoPor: { select: { id: true } } },
+      },
     },
   });
 }

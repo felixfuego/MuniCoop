@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { ResultadoAccion } from "@/hooks/use-accion-con-aviso";
 import { requireStaff } from "@/lib/auth/session";
 import { montoSchema } from "@/lib/validaciones/monto";
 import { formatearLempiras } from "@/lib/utils";
@@ -10,7 +11,7 @@ import {
   registrarAbonoCapitalExtraordinario,
 } from "@/server/services/prestamo.service";
 
-export type AbonoFormState = { error: string } | { success: string } | undefined;
+export type AbonoFormState = ResultadoAccion;
 
 const abonoSchema = z.object({
   prestamoId: z.string().min(1),
@@ -32,6 +33,7 @@ export async function registrarAbonoCapitalAction(
   const d = parsed.data;
 
   let mensaje: string;
+  let pagoId: string;
   try {
     const resultado = await registrarAbonoCapitalExtraordinario({
       prestamoId: d.prestamoId,
@@ -40,7 +42,8 @@ export async function registrarAbonoCapitalAction(
       referencia: d.referencia,
       registradoPorId: usuario.id,
     });
-    const { mesesReducidos, interesNoCobrado, liquidado } = resultado;
+    const { pago, mesesReducidos, interesNoCobrado, liquidado } = resultado;
+    pagoId = pago.id;
     mensaje = liquidado ? "Abono registrado. El préstamo quedó pagado." : "Abono registrado.";
     if (mesesReducidos > 0) {
       mensaje += ` ${mesesReducidos} cuota(s) menos y ${formatearLempiras(interesNoCobrado)} de interés que el socio ya no paga.`;
@@ -48,6 +51,9 @@ export async function registrarAbonoCapitalAction(
   } catch (error) {
     if (error instanceof AbonoExcedeSaldoError) {
       return { error: `El abono máximo hoy es ${formatearLempiras(error.maximo)}.` };
+    }
+    if (error instanceof Error && error.message === "TIENE_CUOTAS_VENCIDAS") {
+      return { error: "Cobra primero las cuotas vencidas. Después se puede abonar a capital." };
     }
     if (error instanceof Error && error.message === "ESTADO_INVALIDO") {
       return { error: "El préstamo no está activo." };
@@ -59,5 +65,5 @@ export async function registrarAbonoCapitalAction(
   }
 
   revalidatePath(`/backoffice/prestamos/${d.prestamoId}`);
-  return { success: mensaje };
+  return { success: mensaje, pagoId };
 }

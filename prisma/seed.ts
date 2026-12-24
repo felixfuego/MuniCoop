@@ -55,6 +55,32 @@ async function main() {
     });
   }
 
+  const mora = { tasaMoraMensual: 0.02, diasGracia: 5 };
+  await db.tipoPrestamo.createMany({
+    data: [
+      {
+        nombre: "Personal",
+        metodoInteres: "SOBRE_SALDO",
+        tasaInteresMensual: 0.015,
+        plazoMaximoMeses: 60,
+        porcentajeGastosAdministrativos: 0.02,
+        comisionDesembolso: 100,
+        ...mora,
+      },
+      {
+        nombre: "Emergencia",
+        metodoInteres: "FIJO",
+        tasaInteresMensual: 0.015,
+        plazoMaximoMeses: 24,
+        montoMaximo: 20000,
+        porcentajeGastosAdministrativos: 0.02,
+        comisionDesembolso: 100,
+        ...mora,
+      },
+    ],
+    skipDuplicates: true,
+  });
+
   await db.configuracionApp.upsert({
     where: { id: "singleton" },
     update: {},

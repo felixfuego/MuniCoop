@@ -9,7 +9,22 @@ import {
 
 export async function limpiar() {
   await db.$executeRaw`TRUNCATE usuarios, socios, prestamos, audit_logs, intentos_acceso,
-    configuraciones_interes, configuraciones_niveles_aprobacion CASCADE`;
+    configuraciones_interes, configuraciones_niveles_aprobacion, tipos_prestamo CASCADE`;
+  const condiciones = {
+    tasaInteresMensual: 0.015,
+    plazoMaximoMeses: 60,
+    montoMaximo: 100000,
+    porcentajeGastosAdministrativos: 0.02,
+    comisionDesembolso: 100,
+    tasaMoraMensual: 0.03,
+    diasGracia: 5,
+  };
+  await db.tipoPrestamo.createMany({
+    data: [
+      { id: "tipo-fijo", nombre: "Fijo", metodoInteres: "FIJO", ...condiciones },
+      { id: "tipo-saldo", nombre: "Sobre saldo", metodoInteres: "SOBRE_SALDO", ...condiciones },
+    ],
+  });
   await db.configuracionInteres.createMany({
     data: [
       { tipoCuenta: "AHORRO", tasaAnual: 0.02, vigenteDesde: new Date(2020, 0, 1) },
@@ -76,14 +91,9 @@ export async function socio(registradoPorId: string) {
   });
 }
 
-export const CONDICIONES = {
-  plazoAnios: 2,
-  mesesAPagar: 24,
-  tasaInteresMensual: 0.015,
-  tasaInteresAnual: 0.18,
-  porcentajeGastosAdministrativos: 0.02,
-  comisionDesembolso: 100,
-};
+/** `limpiar` crea estos dos tipos: 1.5 % mensual, 3 % de mora y 5 días de gracia. */
+export const FIJO = { tipoPrestamoId: "tipo-fijo", mesesAPagar: 24 };
+export const SOBRE_SALDO = { tipoPrestamoId: "tipo-saldo", mesesAPagar: 24 };
 
 export type Equipo = Awaited<ReturnType<typeof equipo>>;
 
@@ -93,9 +103,9 @@ export async function aprobarTodo(prestamoId: string, e: Equipo) {
 }
 
 /** Préstamo activo de 10,000 a 24 meses y 1.5 % mensual (dos niveles). */
-export async function prestamoActivo(e: Equipo, socioId: string) {
+export async function prestamoActivo(e: Equipo, socioId: string, condiciones = FIJO) {
   const solicitud = await crearSolicitudPrestamo(
-    { socioId, montoSolicitado: 10000, ...CONDICIONES },
+    { socioId, montoSolicitado: 10000, ...condiciones },
     e.solicita.id,
   );
   await aprobarTodo(solicitud.id, e);
@@ -109,3 +119,19 @@ export async function calentarConexiones() {
 
 export const aceptadas = (r: PromiseSettledResult<unknown>[]) =>
   r.filter((x) => x.status === "fulfilled").length;
+
+/** Adelanta el calendario: resta días a los vencimientos, como si hubiera pasado el tiempo. */
+export async function pasanDias(prestamoId: string, dias: number) {
+  await db.$executeRaw`UPDATE cuotas_amortizacion
+    SET "fechaVencimiento" = "fechaVencimiento" - make_interval(days => ${dias}::int)
+    WHERE "prestamoId" = ${prestamoId}`;
+}
+
+/** Deja la primera cuota con exactamente estos días de atraso. */
+export async function atrasar(prestamoId: string, dias: number) {
+  const { fechaVencimiento } = await db.cuotaAmortizacion.findUniqueOrThrow({
+    where: { prestamoId_numeroCuota: { prestamoId, numeroCuota: 1 } },
+  });
+  const faltan = Math.ceil((fechaVencimiento.getTime() - Date.now()) / 86_400_000);
+  await pasanDias(prestamoId, faltan + dias);
+}

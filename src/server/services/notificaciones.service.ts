@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { enviarEmail } from "@/lib/email/mailer";
 import { formatearFecha, formatearLempiras } from "@/lib/utils";
+import { aCuotaCalculada } from "@/server/services/cuotas";
 import type { Prestamo } from "@/generated/prisma/client";
 
 async function obtenerSocioNotificable(socioId: string) {
@@ -67,7 +68,7 @@ export async function notificarCuotasProximasAVencer(diasAntes = 3) {
     where: {
       estado: "PENDIENTE",
       fechaVencimiento: { gte: ahora, lte: limite },
-      prestamo: { estado: "ACTIVO" },
+      prestamo: { estado: { in: ["ACTIVO", "EN_MORA"] } },
     },
     include: {
       prestamo: { select: { socioId: true } },
@@ -85,7 +86,7 @@ export async function notificarCuotasProximasAVencer(diasAntes = 3) {
       await enviarEmail({
         to: socio.email,
         subject: "Tu cuota está por vencer",
-        html: `<p>Hola ${socio.nombres},</p><p>Tu cuota #${cuota.numeroCuota} por ${formatearLempiras(cuota.cuota)} vence el ${formatearFecha(cuota.fechaVencimiento)}.</p>`,
+        html: `<p>Hola ${socio.nombres},</p><p>Tu cuota #${cuota.numeroCuota} por ${formatearLempiras(aCuotaCalculada(cuota).cuota)} vence el ${formatearFecha(cuota.fechaVencimiento)}.</p>`,
       });
       enviados++;
     } catch (error) {

@@ -1,34 +1,20 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { MetodoPagoSelect } from "@/components/forms/metodo-pago-select";
+import { useAccionConAviso } from "@/hooks/use-accion-con-aviso";
 import { useFormValues } from "@/hooks/use-form-values";
 import { registrarAbonoCapitalAction } from "@/server/actions/abonos.actions";
 
-const VALORES_INICIALES = { monto: "", metodoPago: "EFECTIVO", referencia: "" };
+const VALORES_INICIALES = { monto: "", referencia: "" };
 
 export function AbonoCapitalForm({ prestamoId }: { prestamoId: string }) {
-  const [state, formAction, isPending] = useActionState(registrarAbonoCapitalAction, undefined);
-  const { values, setValue, handleChange, setValues } = useFormValues(VALORES_INICIALES);
-
-  useEffect(() => {
-    if (!state) return;
-    if ("error" in state) toast.error(state.error);
-    if ("success" in state) {
-      toast.success(state.success);
-      setValues(VALORES_INICIALES);
-    }
-  }, [state, setValues]);
+  const { values, handleChange, setValues } = useFormValues(VALORES_INICIALES);
+  const [formAction, isPending] = useAccionConAviso(registrarAbonoCapitalAction, () =>
+    setValues(VALORES_INICIALES),
+  );
 
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3 rounded-lg border p-4">
@@ -49,24 +35,7 @@ export function AbonoCapitalForm({ prestamoId }: { prestamoId: string }) {
         />
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="metodoPago">Método de pago</Label>
-        <Select
-          name="metodoPago"
-          value={values.metodoPago}
-          onValueChange={(v) => setValue("metodoPago", v ?? "")}
-        >
-          <SelectTrigger id="metodoPago" className="w-44">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="EFECTIVO">Efectivo</SelectItem>
-            <SelectItem value="TRANSFERENCIA">Transferencia</SelectItem>
-            <SelectItem value="CHEQUE">Cheque</SelectItem>
-            <SelectItem value="DEDUCCION_PLANILLA">Deducción de planilla</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <MetodoPagoSelect id="metodoPago" />
 
       <div className="min-w-40 flex-1 space-y-2">
         <Label htmlFor="referencia">Referencia</Label>

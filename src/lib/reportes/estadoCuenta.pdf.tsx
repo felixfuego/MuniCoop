@@ -1,5 +1,6 @@
 import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { EstadoCuentaSocio } from "@/server/services/estadoCuenta.service";
+import { totalPagado } from "@/lib/reportes/totalPagado";
 import { formatearFecha, formatearLempiras } from "@/lib/utils";
 
 const estilos = StyleSheet.create({
@@ -84,6 +85,7 @@ function EstadoCuentaDocumento({ socio }: { socio: EstadoCuentaSocio }) {
               <Text style={estilos.celdaEncabezado}>Capital</Text>
               <Text style={estilos.celdaEncabezado}>Interés</Text>
               <Text style={estilos.celdaEncabezado}>Cuota</Text>
+              <Text style={estilos.celdaEncabezado}>Pagado</Text>
               <Text style={estilos.celdaEncabezado}>Saldo</Text>
             </View>
             {prestamo.cuotas.map((cuota) => (
@@ -93,6 +95,7 @@ function EstadoCuentaDocumento({ socio }: { socio: EstadoCuentaSocio }) {
                 <Text style={estilos.celda}>{formatearLempiras(cuota.abonoCapital)}</Text>
                 <Text style={estilos.celda}>{formatearLempiras(cuota.abonoInteres)}</Text>
                 <Text style={estilos.celda}>{formatearLempiras(cuota.cuota)}</Text>
+                <Text style={estilos.celda}>{formatearLempiras(totalPagado(cuota))}</Text>
                 <Text style={estilos.celda}>{formatearLempiras(cuota.saldoPendiente)}</Text>
               </View>
             ))}

@@ -1,11 +1,13 @@
 import { Decimal } from "decimal.js";
+import type { MetodoInteres } from "@/generated/prisma/client";
 import type { CuotaCalculada, TablaAmortizacion } from "./types";
 
 /**
- * Motor de amortización de préstamos de la cooperativa: interés FIJO/lineal
- * sobre el capital original (no saldo decreciente). El abono a capital y el
- * abono a interés son constantes cada mes; la columna "saldo del préstamo"
- * es la deuda TOTAL (capital + interés) aún no pagada, no solo el capital.
+ * Motor de amortización. Dos métodos, según el tipo de préstamo:
+ * - FIJO: el interés de cada cuota se calcula sobre el monto original.
+ * - SOBRE_SALDO: cuota nivelada; el interés se calcula sobre el capital que falta.
+ * En ambos, el "saldo del préstamo" es la deuda TOTAL (capital + interés) aún no
+ * pagada, no solo el capital.
  */
 
 export interface GenerarTablaAmortizacionInput {
@@ -13,6 +15,7 @@ export interface GenerarTablaAmortizacionInput {
   tasaMensual: Decimal.Value;
   meses: number;
   fechaInicio?: Date;
+  metodo?: MetodoInteres;
 }
 
 /**
@@ -47,6 +50,10 @@ export function generarTablaAmortizacion(
   }
   if (tasaMensual.lessThan(0)) {
     throw new Error("La tasa mensual no puede ser negativa");
+  }
+
+  if (input.metodo === "SOBRE_SALDO" && tasaMensual.greaterThan(0)) {
+    return generarTablaSobreSaldo(monto, tasaMensual, meses, input.fechaInicio ?? new Date());
   }
 
   const capitalMensualExacto = monto.dividedBy(meses);
@@ -95,6 +102,41 @@ export function generarTablaAmortizacion(
   };
 }
 
+/** Cuota nivelada: monto × tasa / (1 − (1 + tasa)^−meses). La última ajusta los centavos. */
+function generarTablaSobreSaldo(
+  monto: Decimal,
+  tasaMensual: Decimal,
+  meses: number,
+  fechaInicio: Date,
+): TablaAmortizacion {
+  const nivelada = monto
+    .times(tasaMensual)
+    .dividedBy(new Decimal(1).minus(tasaMensual.plus(1).pow(-meses)))
+    .toDecimalPlaces(2);
+
+  let capitalPorPagar = monto;
+  const cuotas: CuotaCalculada[] = [];
+  for (let numero = 1; numero <= meses; numero++) {
+    const abonoInteres = capitalPorPagar.times(tasaMensual).toDecimalPlaces(2);
+    const abonoCapital = numero === meses ? capitalPorPagar : nivelada.minus(abonoInteres);
+    capitalPorPagar = capitalPorPagar.minus(abonoCapital);
+    cuotas.push({
+      numero,
+      fechaVencimiento: sumarMeses(fechaInicio, numero),
+      abonoCapital,
+      abonoInteres,
+      cuota: abonoCapital.plus(abonoInteres),
+      saldoPendiente: new Decimal(0),
+    });
+  }
+
+  const interes = sumar(cuotas, "abonoInteres");
+  return {
+    cuotas: conSaldoPendiente(cuotas),
+    totales: { capital: monto, interes, total: monto.plus(interes) },
+  };
+}
+
 const UN_DIA_MS = 24 * 60 * 60 * 1000;
 
 /** Una cuota está vencida desde el día siguiente a su fecha: el mismo día todavía se puede pagar. */
@@ -104,6 +146,15 @@ export function estaVencida(cuota: { fechaVencimiento: Date }, fecha: Date): boo
 
 function sumar(cuotas: CuotaCalculada[], campo: "abonoCapital" | "abonoInteres" | "cuota"): Decimal {
   return cuotas.reduce((acc, c) => acc.plus(c[campo]), new Decimal(0));
+}
+
+/** Deuda total que queda después de pagar cada cuota. */
+function conSaldoPendiente(cuotas: CuotaCalculada[]): CuotaCalculada[] {
+  let saldo = sumar(cuotas, "cuota");
+  return cuotas.map((cuota) => {
+    saldo = saldo.minus(cuota.cuota);
+    return { ...cuota, saldoPendiente: saldo };
+  });
 }
 
 /**
@@ -124,11 +175,15 @@ export function calcularMaximoAbono(cuotasSinPagar: CuotaCalculada[], fecha: Dat
  * - Las cuotas vencidas no se tocan: se deben completas.
  * - La cuota en curso (la próxima por vencer) conserva su interés aunque su
  *   capital quede en cero; solo lo cubre lo que sobre después del capital.
+ * - SOBRE_SALDO: además, el interés de las cuotas que quedan se recalcula sobre
+ *   el nuevo capital, con la misma cuota mensual.
  */
 export function aplicarAbonoCapitalExtraordinario(args: {
   cuotasPendientes: CuotaCalculada[];
   montoAbono: Decimal.Value;
   fecha?: Date;
+  metodo?: MetodoInteres;
+  tasaMensual?: Decimal.Value;
 }): CuotaCalculada[] {
   const montoAbono = new Decimal(args.montoAbono);
   const fecha = args.fecha ?? new Date();
@@ -144,6 +199,13 @@ export function aplicarAbonoCapitalExtraordinario(args: {
   }
   if (montoAbono.greaterThan(calcularMaximoAbono(args.cuotasPendientes, fecha))) {
     throw new Error("El abono es mayor que el saldo por vencer");
+  }
+
+  if (args.metodo === "SOBRE_SALDO") {
+    return conSaldoPendiente([
+      ...vencidas,
+      ...abonarSobreSaldo(porVencer, montoAbono, new Decimal(args.tasaMensual ?? 0)),
+    ]);
   }
 
   let restante = montoAbono;
@@ -162,12 +224,39 @@ export function aplicarAbonoCapitalExtraordinario(args: {
     if (cuota.greaterThan(0)) porVencer.push({ ...ultima, abonoCapital, abonoInteres, cuota });
   }
 
-  const resultado = [...vencidas, ...porVencer];
-  let saldo = sumar(resultado, "cuota");
-  return resultado.map((cuota) => {
-    saldo = saldo.minus(cuota.cuota);
-    return { ...cuota, saldoPendiente: saldo };
+  return conSaldoPendiente([...vencidas, ...porVencer]);
+}
+
+function abonarSobreSaldo(
+  porVencer: CuotaCalculada[],
+  montoAbono: Decimal,
+  tasaMensual: Decimal,
+): CuotaCalculada[] {
+  const capitalTotal = sumar(porVencer, "abonoCapital");
+  let capital = Decimal.max(0, capitalTotal.minus(montoAbono));
+  const sobrante = Decimal.max(0, montoAbono.minus(capitalTotal));
+
+  const resultado: CuotaCalculada[] = [];
+  porVencer.forEach((original, indice) => {
+    const esPrimera = indice === 0;
+    if (!esPrimera && capital.isZero()) return;
+
+    const abonoInteres = esPrimera
+      ? original.abonoInteres.minus(sobrante)
+      : capital.times(tasaMensual).toDecimalPlaces(2);
+    const esUltima = indice === porVencer.length - 1;
+    const abonoCapital = esUltima
+      ? capital
+      : Decimal.min(
+          capital,
+          esPrimera ? original.abonoCapital : original.cuota.minus(abonoInteres),
+        );
+    capital = capital.minus(abonoCapital);
+
+    const cuota = abonoCapital.plus(abonoInteres);
+    if (cuota.greaterThan(0)) resultado.push({ ...original, abonoCapital, abonoInteres, cuota });
   });
+  return resultado;
 }
 
 /**
@@ -185,19 +274,4 @@ export function calcularSaldoRefinanciable(
     "abonoInteres",
   );
   return { capital, interes, total: capital.plus(interes) };
-}
-
-/** Genera la tabla de un préstamo nuevo producto de un refinanciamiento. */
-export function generarTablaRefinanciamiento(args: {
-  saldoTrasladado: Decimal.Value;
-  tasaMensualNueva: Decimal.Value;
-  mesesNuevo: number;
-  fechaInicio?: Date;
-}): TablaAmortizacion {
-  return generarTablaAmortizacion({
-    monto: args.saldoTrasladado,
-    tasaMensual: args.tasaMensualNueva,
-    meses: args.mesesNuevo,
-    fechaInicio: args.fechaInicio,
-  });
 }

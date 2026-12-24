@@ -14,8 +14,9 @@ import {
   aceptadas,
   aprobarTodo,
   calentarConexiones,
-  CONDICIONES,
   equipo,
+  FIJO,
+  SOBRE_SALDO,
   limpiar,
   prestamoActivo,
   socio,
@@ -49,7 +50,7 @@ const abonar = (prestamoId: string, monto: number) =>
 describe("separación de funciones", () => {
   it("exige personas distintas para solicitar, aprobar cada nivel y desembolsar", async () => {
     const p = await crearSolicitudPrestamo(
-      { socioId, montoSolicitado: 10000, ...CONDICIONES },
+      { socioId, montoSolicitado: 10000, ...FIJO },
       e.admin.id,
     );
     const decidir = (usuarioId: string) =>
@@ -79,7 +80,7 @@ describe("separación de funciones", () => {
 
   it("cancela una solicitud, pero no un préstamo entregado", async () => {
     const p = await crearSolicitudPrestamo(
-      { socioId, montoSolicitado: 1000, ...CONDICIONES },
+      { socioId, montoSolicitado: 1000, ...FIJO },
       e.solicita.id,
     );
     const cancelar = (prestamoId: string) =>
@@ -87,6 +88,15 @@ describe("separación de funciones", () => {
     expect((await cancelar(p.id)).estado).toBe("CANCELADO");
     await expect(cancelar((await prestamoActivo(e, socioId)).id)).rejects.toThrow("NO_CANCELABLE");
   });
+});
+
+it("respeta el monto y el plazo máximos del tipo, y no usa tipos inactivos", async () => {
+  const crear = (montoSolicitado: number, mesesAPagar: number) =>
+    crearSolicitudPrestamo({ socioId, montoSolicitado, ...FIJO, mesesAPagar }, e.solicita.id);
+  await expect(crear(100000.01, 12)).rejects.toThrow("MONTO_EXCEDE_MAXIMO");
+  await expect(crear(1000, 61)).rejects.toThrow("PLAZO_EXCEDE_MAXIMO");
+  await db.tipoPrestamo.update({ where: { id: FIJO.tipoPrestamoId }, data: { activo: false } });
+  await expect(crear(1000, 12)).rejects.toThrow("TIPO_NO_DISPONIBLE");
 });
 
 describe("abono a capital", () => {
@@ -105,6 +115,18 @@ describe("abono a capital", () => {
     expect((await obtenerResumenDashboard()).carteraActiva.toFixed(2)).toBe("8000.00");
   });
 
+  it("en un préstamo sobre saldo mantiene la cuota y recalcula el interés", async () => {
+    const p = await prestamoActivo(e, socioId, SOBRE_SALDO);
+    const r = await abonar(p.id, 3000);
+    expect(r.mesesReducidos).toBeGreaterThan(6);
+    const segunda = await db.cuotaAmortizacion.findUniqueOrThrow({
+      where: { prestamoId_numeroCuota: { prestamoId: p.id, numeroCuota: 2 } },
+    });
+    expect(segunda.cuota.toFixed(2)).toBe("499.24");
+    expect(segunda.abonoInteres.toFixed(2)).toBe("99.76");
+    expect((await obtenerResumenDashboard()).carteraActiva.toFixed(2)).toBe("7000.00");
+  });
+
   it("liquida con el máximo y rechaza un centavo más", async () => {
     const p = await prestamoActivo(e, socioId);
     await expect(abonar(p.id, 10150.01)).rejects.toMatchObject({ maximo: "10150.00" });
@@ -115,7 +137,7 @@ describe("abono a capital", () => {
 
 describe("refinanciamiento", () => {
   const solicitar = (prestamoOrigenId: string) =>
-    solicitarRefinanciamiento({ prestamoOrigenId, ...CONDICIONES }, e.solicita.id);
+    solicitarRefinanciamiento({ prestamoOrigenId, ...FIJO }, e.solicita.id);
   const aplicar = (prestamoId: string) =>
     desembolsarPrestamo({ prestamoId, desembolsadoPorId: e.cajero.id });
 
@@ -155,7 +177,10 @@ describe("refinanciamiento", () => {
       where: primera,
       data: { fechaVencimiento: new Date(Date.now() - 5 * 86_400_000) },
     });
-    await expect(aplicar(n.id)).rejects.toThrow("SALDO_SUPERA_APROBADO");
+    await expect(aplicar(n.id)).rejects.toMatchObject({
+      message: "SALDO_SUPERA_APROBADO",
+      diferencia: "150.00",
+    });
     expect((await db.prestamo.findUniqueOrThrow({ where: { id: p.id } })).estado).toBe("ACTIVO");
 
     await db.cuotaAmortizacion.update({ where: primera, data: { fechaVencimiento } });

@@ -4,8 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AmortizationTable } from "@/components/tables/amortization-table";
 import { obtenerPrestamoPorId } from "@/server/services/prestamo.service";
-import { formatearLempiras } from "@/lib/utils";
-import { infoEstadoPrestamo } from "@/lib/estados";
+import { formatearLempiras, formatearPorcentaje } from "@/lib/utils";
+import { infoEstadoPrestamo, METODOS_INTERES } from "@/lib/estados";
 
 export default async function PortalPrestamoDetallePage({
   params,
@@ -37,11 +37,11 @@ export default async function PortalPrestamoDetallePage({
           </CardHeader>
           <CardContent>
             <p>
-              {prestamo.plazoAnios} años · {prestamo.mesesAPagar} meses
+              {prestamo.mesesAPagar} meses
             </p>
             <p className="text-sm text-muted-foreground">
-              {Number(prestamo.tasaInteresMensual) * 100}% mensual ·{" "}
-              {Number(prestamo.tasaInteresAnual) * 100}% anual
+              Interés {formatearPorcentaje(prestamo.tasaInteresMensual)} mensual,{" "}
+              {METODOS_INTERES[prestamo.metodoInteres].toLowerCase()}
             </p>
           </CardContent>
         </Card>
