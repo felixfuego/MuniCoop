@@ -10,6 +10,11 @@ export function esDeCaja(rol: Rol | undefined): boolean {
   return rol === "ADMIN" || rol === "CAJERO";
 }
 
+/** Roles que ven los reportes de la cooperativa y la auditoría. */
+export function puedeVerReportes(rol: Rol | undefined): boolean {
+  return rol === "ADMIN" || rol === "GERENCIA";
+}
+
 /** Roles que ven las cajas de todos, las revisan y cierran una abandonada. */
 export function puedeSupervisarCaja(rol: Rol | undefined): boolean {
   return rol === "ADMIN" || rol === "GERENCIA";

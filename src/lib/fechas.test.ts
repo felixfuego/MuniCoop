@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { diaHonduras, diaValido, rangoDia } from "./fechas";
+import { diaHonduras, diaValido, rangoDia, rangoReporte } from "./fechas";
 
 it("el día cambia a medianoche de Honduras, no de UTC", () => {
   expect(diaHonduras(new Date("2026-12-25T05:59:59Z"))).toBe("2026-12-24");
@@ -18,4 +18,11 @@ it("ignora días que no existen", () => {
   for (const malo of ["2026-02-30", "2026-13-01", "ayer", "", undefined, ["2026-01-01"]]) {
     expect(diaValido(malo, hoy)).toBe("2026-12-24");
   }
+});
+
+it("el rango de un reporte incluye los dos días y se ordena si viene al revés", () => {
+  const r = rangoReporte({ desde: "2026-12-10", hasta: "2026-12-01" });
+  expect(r).toMatchObject({ primero: "2026-12-01", ultimo: "2026-12-10" });
+  expect(r.desde.toISOString()).toBe("2026-12-01T06:00:00.000Z");
+  expect(r.hasta.toISOString()).toBe("2026-12-11T06:00:00.000Z");
 });

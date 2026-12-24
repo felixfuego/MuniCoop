@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
-import { calcularInteresMensual, periodoAPagar } from "./engine";
+import { finDePeriodo, calcularInteresMensual, periodoAPagar } from "./engine";
 
 function d(valor: number) {
   return new Prisma.Decimal(valor);
@@ -34,4 +34,9 @@ describe("periodoAPagar", () => {
     // 1 de enero 03:00 UTC todavía es 31 de diciembre en Honduras.
     expect(periodoAPagar(new Date("2027-01-01T03:00:00Z"))).toBe("2026-11");
   });
+});
+
+it("el período termina a medianoche de Honduras", () => {
+  expect(finDePeriodo("2026-12").toISOString()).toBe("2027-01-01T05:59:59.999Z");
+  expect(finDePeriodo("2027-02").toISOString()).toBe("2027-03-01T05:59:59.999Z");
 });

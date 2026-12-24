@@ -52,6 +52,7 @@ export async function crearSolicitudPrestamo(
   solicitadoPorId: string,
 ) {
   return db.$transaction(async (tx) => {
+    const fechaSolicitud = new Date();
     const { tipo, datos } = await condicionesDeTipo(tx, input);
     const montoSolicitado = new Prisma.Decimal(input.montoSolicitado);
     if (tipo.montoMaximo && montoSolicitado.greaterThan(tipo.montoMaximo)) {
@@ -68,12 +69,13 @@ export async function crearSolicitudPrestamo(
       throw new Error("DEDUCCIONES_EXCEDEN_MONTO");
     }
 
-    const niveles = await obtenerNivelesRequeridos(montoSolicitado, tx);
+    const niveles = await obtenerNivelesRequeridos(montoSolicitado, tx, fechaSolicitud);
     return tx.prestamo.create({
       data: {
         ...datos,
         socioId: input.socioId,
         solicitadoPorId,
+        fechaSolicitud,
         montoSolicitado,
         gastosAdministrativos,
         montoADepositar,
@@ -129,24 +131,25 @@ export async function listarPendientesDeAprobacionPara(usuarioId: string) {
   const usuario = await db.usuario.findUnique({ where: { id: usuarioId } });
   if (!usuario) return [];
 
-  const [niveles, prestamos] = await Promise.all([
-    obtenerNivelesVigentes(),
-    db.prestamo.findMany({
-      where: { estado: "EN_APROBACION" },
-      include: {
-        socio: { select: { id: true, nombres: true, apellidos: true, numeroSocio: true } },
-        aprobaciones: { select: { usuarioId: true } },
-      },
-      orderBy: { createdAt: "asc" },
-    }),
-  ]);
+  const prestamos = await db.prestamo.findMany({
+    where: { estado: "EN_APROBACION" },
+    include: {
+      socio: { select: { id: true, nombres: true, apellidos: true, numeroSocio: true } },
+      aprobaciones: { select: { usuarioId: true } },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+  const niveles = await Promise.all(
+    prestamos.map((p) => obtenerNivelesVigentes(db, p.fechaSolicitud)),
+  );
 
   return prestamos.filter(
-    (prestamo) =>
+    (prestamo, i) =>
       motivoNoPuedeDecidir({
         usuario,
         prestamo,
-        rolRequerido: niveles.find((n) => n.nivel === prestamo.nivelAprobacionActual)?.rolRequerido,
+        rolRequerido: niveles[i].find((n) => n.nivel === prestamo.nivelAprobacionActual)
+          ?.rolRequerido,
       }) === null,
   );
 }
@@ -161,7 +164,7 @@ export async function obtenerImpedimento(
 
   const [usuario, niveles] = await Promise.all([
     db.usuario.findUniqueOrThrow({ where: { id: usuarioId } }),
-    obtenerNivelesVigentes(),
+    obtenerNivelesVigentes(db, prestamo.fechaSolicitud),
   ]);
   return motivoNoPuedeDecidir({
     usuario,
@@ -189,7 +192,7 @@ export async function registrarAprobacion(args: {
 
     const usuario = await tx.usuario.findUniqueOrThrow({ where: { id: args.usuarioId } });
     const nivel = prestamo.nivelAprobacionActual;
-    const niveles = await obtenerNivelesVigentes(tx);
+    const niveles = await obtenerNivelesVigentes(tx, prestamo.fechaSolicitud);
     const impedimento = motivoNoPuedeDecidir({
       usuario,
       prestamo,

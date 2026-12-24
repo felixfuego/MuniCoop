@@ -14,7 +14,10 @@ export function formatearLempiras(valor: unknown): string {
 }
 
 export function formatearFecha(valor: unknown): string {
-  return new Intl.DateTimeFormat("es-HN", { dateStyle: "medium" }).format(new Date(String(valor)))
+  return new Intl.DateTimeFormat("es-HN", {
+    dateStyle: "medium",
+    timeZone: "America/Tegucigalpa",
+  }).format(new Date(String(valor)))
 }
 
 export function formatearFechaHora(valor: Date): string {
@@ -30,4 +33,9 @@ export function formatearPorcentaje(fraccion: unknown): string {
   return new Intl.NumberFormat("es-HN", { style: "percent", maximumFractionDigits: 2 }).format(
     Number(fraccion),
   )
+}
+
+/** contar(1, "pago") -> "1 pago"; contar(2, "pago") -> "2 pagos" */
+export function contar(cantidad: number, singular: string): string {
+  return `${cantidad} ${singular}${cantidad === 1 ? "" : "s"}`
 }

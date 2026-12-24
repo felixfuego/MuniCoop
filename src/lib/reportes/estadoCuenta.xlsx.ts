@@ -1,4 +1,6 @@
 import ExcelJS from "exceljs";
+import { infoEstadoCuota, infoEstadoPrestamo, infoTipoMovimiento } from "@/lib/estados";
+import { fechaExcel } from "@/lib/reportes/excel";
 import { totalPagado } from "@/lib/reportes/totalPagado";
 import type { EstadoCuentaSocio } from "@/server/services/estadoCuenta.service";
 
@@ -45,8 +47,8 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
     estiloEncabezado(hoja.getRow(1));
     for (const m of socio.cuentaAhorro.movimientos) {
       hoja.addRow({
-        fecha: new Date(m.fecha),
-        tipo: m.tipo,
+        fecha: fechaExcel(m.fecha),
+        tipo: infoTipoMovimiento(m.tipo).etiqueta,
         monto: Number(m.monto),
         saldoResultante: Number(m.saldoResultante),
         descripcion: m.descripcion ?? "",
@@ -69,8 +71,8 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
     estiloEncabezado(hoja.getRow(1));
     for (const m of socio.cuentaAportacion.movimientos) {
       hoja.addRow({
-        fecha: new Date(m.fecha),
-        tipo: m.tipo,
+        fecha: fechaExcel(m.fecha),
+        tipo: infoTipoMovimiento(m.tipo).etiqueta,
         monto: Number(m.monto),
         saldoResultante: Number(m.saldoResultante),
         descripcion: m.descripcion ?? "",
@@ -84,8 +86,8 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
   socio.prestamos.forEach((prestamo, indice) => {
     const hoja = workbook.addWorksheet(`Préstamo ${indice + 1}`.slice(0, 31));
     hoja.addRow(["Monto solicitado", Number(prestamo.montoSolicitado)]);
-    hoja.addRow(["Estado", prestamo.estado]);
-    hoja.addRow(["Fecha de solicitud", new Date(prestamo.fechaSolicitud)]);
+    hoja.addRow(["Estado", infoEstadoPrestamo(prestamo.estado).etiqueta]);
+    hoja.addRow(["Fecha de solicitud", fechaExcel(prestamo.fechaSolicitud)]);
     hoja.addRow([]);
 
     const filaEncabezado = hoja.addRow([
@@ -103,13 +105,13 @@ export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise
     for (const cuota of prestamo.cuotas) {
       hoja.addRow([
         cuota.numeroCuota,
-        new Date(cuota.fechaVencimiento),
+        fechaExcel(cuota.fechaVencimiento),
         Number(cuota.abonoCapital),
         Number(cuota.abonoInteres),
         Number(cuota.cuota),
         totalPagado(cuota),
         Number(cuota.saldoPendiente),
-        cuota.estado,
+        infoEstadoCuota(cuota.estado).etiqueta,
       ]);
     }
 

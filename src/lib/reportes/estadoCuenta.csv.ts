@@ -1,4 +1,5 @@
 import type { EstadoCuentaSocio } from "@/server/services/estadoCuenta.service";
+import { infoEstadoCuota, infoEstadoPrestamo, infoTipoMovimiento } from "@/lib/estados";
 import { totalPagado } from "@/lib/reportes/totalPagado";
 import { formatearFecha, formatearLempiras } from "@/lib/utils";
 
@@ -26,7 +27,7 @@ export function generarEstadoCuentaCsv(socio: EstadoCuentaSocio): string {
     lineas.push(fila(["Fecha", "Tipo", "Monto", "Saldo resultante", "Descripción"]));
     for (const m of socio.cuentaAhorro.movimientos) {
       lineas.push(
-        fila([formatearFecha(m.fecha), m.tipo, formatearLempiras(m.monto), formatearLempiras(m.saldoResultante), m.descripcion ?? ""]),
+        fila([formatearFecha(m.fecha), infoTipoMovimiento(m.tipo).etiqueta, formatearLempiras(m.monto), formatearLempiras(m.saldoResultante), m.descripcion ?? ""]),
       );
     }
     lineas.push("");
@@ -38,7 +39,7 @@ export function generarEstadoCuentaCsv(socio: EstadoCuentaSocio): string {
     lineas.push(fila(["Fecha", "Tipo", "Monto", "Saldo resultante", "Descripción"]));
     for (const m of socio.cuentaAportacion.movimientos) {
       lineas.push(
-        fila([formatearFecha(m.fecha), m.tipo, formatearLempiras(m.monto), formatearLempiras(m.saldoResultante), m.descripcion ?? ""]),
+        fila([formatearFecha(m.fecha), infoTipoMovimiento(m.tipo).etiqueta, formatearLempiras(m.monto), formatearLempiras(m.saldoResultante), m.descripcion ?? ""]),
       );
     }
     lineas.push("");
@@ -48,7 +49,7 @@ export function generarEstadoCuentaCsv(socio: EstadoCuentaSocio): string {
     lineas.push(
       fila([
         `Préstamo ${formatearLempiras(prestamo.montoSolicitado)}`,
-        `Estado: ${prestamo.estado}`,
+        `Estado: ${infoEstadoPrestamo(prestamo.estado).etiqueta}`,
         `Solicitado: ${formatearFecha(prestamo.fechaSolicitud)}`,
       ]),
     );
@@ -63,7 +64,7 @@ export function generarEstadoCuentaCsv(socio: EstadoCuentaSocio): string {
           formatearLempiras(cuota.cuota),
           formatearLempiras(totalPagado(cuota)),
           formatearLempiras(cuota.saldoPendiente),
-          cuota.estado,
+          infoEstadoCuota(cuota.estado).etiqueta,
         ]),
       );
     }

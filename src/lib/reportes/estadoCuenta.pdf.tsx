@@ -1,5 +1,6 @@
 import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { EstadoCuentaSocio } from "@/server/services/estadoCuenta.service";
+import { infoEstadoPrestamo, infoTipoMovimiento } from "@/lib/estados";
 import { totalPagado } from "@/lib/reportes/totalPagado";
 import { formatearFecha, formatearLempiras } from "@/lib/utils";
 
@@ -35,7 +36,7 @@ function TablaMovimientos({ movimientos }: { movimientos: MovimientoCuenta[] }) 
       {movimientos.map((m) => (
         <View key={m.id} style={estilos.fila}>
           <Text style={estilos.celda}>{formatearFecha(m.fecha)}</Text>
-          <Text style={estilos.celda}>{m.tipo}</Text>
+          <Text style={estilos.celda}>{infoTipoMovimiento(m.tipo).etiqueta}</Text>
           <Text style={estilos.celda}>{formatearLempiras(m.monto)}</Text>
           <Text style={estilos.celda}>{formatearLempiras(m.saldoResultante)}</Text>
         </View>
@@ -76,7 +77,7 @@ function EstadoCuentaDocumento({ socio }: { socio: EstadoCuentaSocio }) {
         {socio.prestamos.map((prestamo) => (
           <View key={prestamo.id} style={estilos.seccion} wrap={false}>
             <Text style={estilos.seccionTitulo}>
-              Préstamo {formatearLempiras(prestamo.montoSolicitado)} — {prestamo.estado} — Solicitado{" "}
+              Préstamo {formatearLempiras(prestamo.montoSolicitado)} — {infoEstadoPrestamo(prestamo.estado).etiqueta} — Solicitado{" "}
               {formatearFecha(prestamo.fechaSolicitud)}
             </Text>
             <View style={estilos.filaEncabezado}>

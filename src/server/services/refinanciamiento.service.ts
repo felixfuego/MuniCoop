@@ -82,13 +82,15 @@ export async function solicitarRefinanciamiento(
 
     const { original, total } = await obtenerSaldoATrasladar(tx, input.prestamoOrigenId);
     const { datos } = await condicionesDeTipo(tx, input);
-    const niveles = await obtenerNivelesRequeridos(total, tx);
+    const fechaSolicitud = new Date();
+    const niveles = await obtenerNivelesRequeridos(total, tx, fechaSolicitud);
 
     const nuevo = await tx.prestamo.create({
       data: {
         ...datos,
         socioId: original.socioId,
         solicitadoPorId,
+        fechaSolicitud,
         prestamoOrigenId: original.id,
         motivoRefinanciamiento: input.motivo || null,
         montoSolicitado: total,

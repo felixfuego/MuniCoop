@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { calcularInteresMensual, periodoAPagar } from "@/lib/interes/engine";
+import { calcularInteresMensual, finDePeriodo, periodoAPagar } from "@/lib/interes/engine";
 import { registrarAuditoria } from "@/server/services/audit.service";
 
 type ResultadoCuenta = "procesada" | "omitida" | "yaPagada";
@@ -13,11 +13,50 @@ async function obtenerTasaVigente(
     where: {
       tipoCuenta,
       vigenteDesde: { lte: fecha },
-      OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: fecha } }],
+      OR: [{ vigenteHasta: null }, { vigenteHasta: { gt: fecha } }],
     },
     orderBy: { vigenteDesde: "desc" },
   });
   return config?.tasaAnual ?? null;
+}
+
+export async function listarTasas() {
+  return db.configuracionInteres.findMany({ orderBy: { vigenteDesde: "desc" } });
+}
+
+/** Cierra la tasa vigente y abre la nueva; las anteriores quedan como historial. */
+export async function fijarTasa(args: {
+  tipoCuenta: "AHORRO" | "APORTACION";
+  tasaAnual: number;
+  usuarioId: string;
+}) {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('municoop:tasas'))`;
+    const ahora = new Date();
+    const vigente = { tipoCuenta: args.tipoCuenta, vigenteHasta: null };
+    const anterior = await tx.configuracionInteres.findFirst({
+      where: vigente,
+      orderBy: { vigenteDesde: "desc" },
+    });
+    if (anterior?.tasaAnual.equals(args.tasaAnual)) throw new Error("SIN_CAMBIOS");
+
+    await tx.configuracionInteres.updateMany({ where: vigente, data: { vigenteHasta: ahora } });
+    const nueva = await tx.configuracionInteres.create({
+      data: { tipoCuenta: args.tipoCuenta, tasaAnual: args.tasaAnual, vigenteDesde: ahora },
+    });
+    await registrarAuditoria(tx, {
+      usuarioId: args.usuarioId,
+      accion: "CAMBIAR_TASA_INTERES",
+      entidad: "ConfiguracionInteres",
+      entidadId: nueva.id,
+      detalle: {
+        cuenta: args.tipoCuenta,
+        tasaAnterior: anterior?.tasaAnual.toString() ?? null,
+        tasaNueva: nueva.tasaAnual.toString(),
+      },
+    });
+    return nueva;
+  });
 }
 
 /**
@@ -56,7 +95,7 @@ async function pagarCuentas(
 
 export async function acumularInteresAhorros(ahora = new Date()) {
   const periodo = periodoAPagar(ahora);
-  const tasaAnual = await obtenerTasaVigente("AHORRO", ahora);
+  const tasaAnual = await obtenerTasaVigente("AHORRO", finDePeriodo(periodo));
   const cuentas = tasaAnual
     ? await db.cuentaAhorro.findMany({ where: { estado: "ACTIVO" }, select: { id: true } })
     : [];
@@ -92,7 +131,7 @@ export async function acumularInteresAhorros(ahora = new Date()) {
 
 export async function acumularInteresAportaciones(ahora = new Date()) {
   const periodo = periodoAPagar(ahora);
-  const tasaAnual = await obtenerTasaVigente("APORTACION", ahora);
+  const tasaAnual = await obtenerTasaVigente("APORTACION", finDePeriodo(periodo));
   const cuentas = tasaAnual
     ? await db.cuentaAportacion.findMany({ where: { estado: "ACTIVO" }, select: { id: true } })
     : [];

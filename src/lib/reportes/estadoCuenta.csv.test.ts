@@ -44,7 +44,7 @@ describe("generarEstadoCuentaCsv", () => {
     );
 
     expect(csv).toContain("Cuenta de ahorro AH-0001");
-    expect(csv).toContain("DEPOSITO");
+    expect(csv).toContain(",Depósito,");
     expect(csv).toContain("L 500.00");
   });
 
@@ -98,7 +98,7 @@ describe("generarEstadoCuentaCsv", () => {
     );
 
     expect(csv).toContain("Préstamo");
-    expect(csv).toContain("PENDIENTE");
+    expect(csv).toContain("Pendiente");
     expect(csv).toMatch(/255\.50/);
   });
 });

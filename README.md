@@ -105,6 +105,10 @@ npx playwright install --with-deps chromium
 - **Caja:** quien cobra, recibe o entrega dinero (cajero o administrador) necesita su propia caja abierta ese día. Pagos, depósitos, retiros y desembolsos se anotan solos; el resto se registra como ingreso o egreso con su motivo. No se entrega más efectivo del que hay.
 - **Cierre de caja:** se cuentan billetes y monedas sin ver cuánto debería haber. Si no cuadra, hay que contar otra vez o explicar la diferencia; el primer conteo queda en la auditoría. Administración o gerencia revisa cada cierre, y no puede ser quien abrió o cerró esa caja. Un cierre no cambia: si después se anula un cobro, el dinero sale de la caja que esté abierta.
 - **Desembolso:** en efectivo, transferencia o cheque desde la caja, o a la cuenta de ahorro del socio, que no necesita caja.
+- **Tasas de ahorro y aportaciones:** se cambian en «Configuración». Cada mes se paga con la tasa vigente el último día de ese mes, aunque la tarea corra después de un cambio.
+- **Niveles de aprobación:** de 1 a 3, por monto, en «Configuración». Una solicitud en trámite sigue con los niveles que había al presentarla.
+- **Cartera en riesgo:** capital por cobrar de los préstamos con más de 30 días de atraso. Cada préstamo cuenta completo en el rango de su cuota más atrasada.
+- **Reportes y auditoría:** los ven administración y gerencia. Los cobros anulados se listan, pero no suman. Los refinanciamientos no cuentan como préstamos nuevos.
 - **Acceso:** 5 intentos cada 15 minutos por cuenta. Las contraseñas temporales se cambian al entrar. Desactivar un usuario o restablecer su contraseña cierra sus sesiones.
 
 ## Jobs programados

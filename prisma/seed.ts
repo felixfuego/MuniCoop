@@ -36,13 +36,14 @@ async function main() {
     });
   }
 
-  await db.configuracionInteres.createMany({
-    data: [
-      { tipoCuenta: "AHORRO", tasaAnual: 0.02 },
-      { tipoCuenta: "APORTACION", tasaAnual: 0 },
-    ],
-    skipDuplicates: true,
-  });
+  if ((await db.configuracionInteres.count()) === 0) {
+    await db.configuracionInteres.createMany({
+      data: [
+        { tipoCuenta: "AHORRO", tasaAnual: 0.02 },
+        { tipoCuenta: "APORTACION", tasaAnual: 0 },
+      ],
+    });
+  }
 
   const nivelesExistentes = await db.configuracionNivelesAprobacion.count();
   if (nivelesExistentes === 0) {

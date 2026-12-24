@@ -22,6 +22,20 @@ export const MENSAJE_SIN_PERMISO: Record<MotivoSinPermiso, string> = {
   SIN_AUTORIZACION: "Tu usuario no tiene autorización para aprobar este nivel.",
 };
 
+/** Si el usuario tiene el rol y el nivel para firmar, sin mirar un préstamo concreto. */
+export function puedeFirmarNivel(
+  usuario: { rol: Rol; nivelAprobacionMax: number | null },
+  nivel: number,
+  rolRequerido: Rol | undefined,
+): boolean {
+  if (usuario.rol === "ADMIN") return true;
+  return (
+    rolRequerido !== undefined &&
+    cubreRol(usuario.rol, rolRequerido) &&
+    (usuario.nivelAprobacionMax ?? 0) >= nivel
+  );
+}
+
 interface PrestamoEnTramite {
   solicitadoPorId: string;
   aprobaciones: { usuarioId: string }[];
@@ -37,13 +51,9 @@ export function motivoNoPuedeDecidir(args: {
 
   if (prestamo.solicitadoPorId === usuario.id) return "ES_SOLICITANTE";
   if (prestamo.aprobaciones.some((a) => a.usuarioId === usuario.id)) return "YA_APROBO";
-  if (usuario.rol === "ADMIN") return null;
-
-  const autorizado =
-    rolRequerido !== undefined &&
-    cubreRol(usuario.rol, rolRequerido) &&
-    (usuario.nivelAprobacionMax ?? 0) >= prestamo.nivelAprobacionActual;
-  return autorizado ? null : "SIN_AUTORIZACION";
+  return puedeFirmarNivel(usuario, prestamo.nivelAprobacionActual, rolRequerido)
+    ? null
+    : "SIN_AUTORIZACION";
 }
 
 /** Quien entrega el dinero no puede ser quien lo solicitó ni quien lo aprobó. */

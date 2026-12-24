@@ -67,10 +67,10 @@ describe("generarEstadoCuentaXlsx", () => {
     expect(resumen?.getCell("B2").value).toBe("Ana Pérez");
 
     const ahorro = workbook.getWorksheet("Ahorro");
-    expect(ahorro?.getCell("B2").value).toBe("DEPOSITO");
+    expect(ahorro?.getCell("B2").value).toBe("Depósito");
 
     const prestamo = workbook.getWorksheet("Préstamo 1");
     expect(prestamo?.getCell("A2").value).toBe("Estado");
-    expect(prestamo?.getCell("B2").value).toBe("ACTIVO");
+    expect(prestamo?.getCell("B2").value).toBe("Activo");
   });
 });
