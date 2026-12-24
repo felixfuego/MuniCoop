@@ -33,7 +33,7 @@ export async function encolarAviso(tx: Tx, args: { socioId: string; sobre: strin
   };
   const mensaje = redactar(args.hecho, {
     nombres: socio.nombres,
-    nombreApp: app?.nombreApp ?? "MuniCoop",
+    nombreApp: app?.nombreApp ?? "Uncion Coop",
   });
 
   await tx.aviso.createMany({

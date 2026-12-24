@@ -84,12 +84,13 @@ describe("generarTablaAmortizacion", () => {
       monto: 1000,
       tasaMensual: 0.01,
       meses: 3,
-      fechaInicio: new Date(2027, 0, 29),
+      fechaInicio: new Date("2027-01-29T18:00:00Z"),
     });
-    expect(tabla.cuotas[0].fechaVencimiento.getMonth()).toBe(1); // febrero
-    expect(tabla.cuotas[0].fechaVencimiento.getDate()).toBe(28);
-    expect(tabla.cuotas[1].fechaVencimiento.getMonth()).toBe(2); // marzo
-    expect(tabla.cuotas[1].fechaVencimiento.getDate()).toBe(29);
+    expect(tabla.cuotas.map((c) => c.fechaVencimiento.toISOString().slice(0, 10))).toEqual([
+      "2027-02-28",
+      "2027-03-29",
+      "2027-04-29",
+    ]);
   });
 
   it("rechaza montos, plazos o tasas inválidas", () => {

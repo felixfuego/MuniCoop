@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# MuniCoop en una sola imagen: aplica las migraciones, sirve la aplicación en el
+# Uncion Coop en una sola imagen: aplica las migraciones, sirve la aplicación en el
 # puerto 3000 y corre dentro las tareas programadas y los respaldos.
 
 FROM node:24-alpine AS deps

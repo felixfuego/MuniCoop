@@ -10,7 +10,7 @@ async function main() {
   }
   const passwordHash = await hashPassword("Cambiar123!");
   const usuarios = [
-    { nombre: "Administrador", apellido: "MuniCoop", email: "admin@municoop.hn", rol: "ADMIN" as const, nivelAprobacionMax: 3 },
+    { nombre: "Administrador", apellido: "Uncion Coop", email: "admin@municoop.hn", rol: "ADMIN" as const, nivelAprobacionMax: 3 },
     { nombre: "Ana", apellido: "Cajera", email: "cajero@municoop.hn", rol: "CAJERO" as const, nivelAprobacionMax: null },
     { nombre: "Carlos", apellido: "Analista", email: "analista@municoop.hn", rol: "ANALISTA_CREDITO" as const, nivelAprobacionMax: 1 },
     { nombre: "Rosa", apellido: "Aprobadora", email: "aprobador@municoop.hn", rol: "APROBADOR" as const, nivelAprobacionMax: 2 },

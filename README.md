@@ -1,4 +1,4 @@
-# MuniCoop
+# Uncion Coop
 
 Sistema de gestión para una cooperativa de ahorro y crédito: backoffice para personal interno y portal de autoservicio para socios.
 

@@ -71,7 +71,7 @@ function agregarHoja<T>(libro: ExcelJS.Workbook, { nombre, titulo, columnas, fil
 
 export async function generarExcel(hojas: ((libro: ExcelJS.Workbook) => void)[]) {
   const libro = new ExcelJS.Workbook();
-  libro.creator = "MuniCoop";
+  libro.creator = "Uncion Coop";
   libro.created = new Date();
   libro.calcProperties.fullCalcOnLoad = true;
   for (const agregar of hojas) agregar(libro);

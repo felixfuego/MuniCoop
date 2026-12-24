@@ -1,4 +1,4 @@
-// Prisma schema — MuniCoop
+// Prisma schema — Uncion Coop
 // https://pris.ly/d/prisma-schema
 
 generator client {
@@ -770,7 +770,7 @@ model AuditLog {
 /// Fila única (singleton, id fijo "singleton") con el nombre y logo de la app.
 model ConfiguracionApp {
   id            String   @id @default("singleton")
-  nombreApp     String   @default("MuniCoop")
+  nombreApp     String   @default("Uncion Coop")
   logoContenido Bytes?
   logoMimeType  String?
   actualizadoEn DateTime @updatedAt

@@ -16,7 +16,7 @@ function estiloEncabezado(fila: ExcelJS.Row) {
 // esta versión de @types/node. El valor en runtime sigue siendo un Buffer real.
 export async function generarEstadoCuentaXlsx(socio: EstadoCuentaSocio): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "MuniCoop";
+  workbook.creator = "Uncion Coop";
   workbook.created = new Date();
 
   const resumen = workbook.addWorksheet("Resumen");
