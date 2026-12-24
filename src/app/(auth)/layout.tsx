@@ -15,7 +15,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
             Ahorro y crédito al servicio de tu comunidad.
           </p>
           <p className="text-primary-foreground/80">
-            Sistema de gestión para cooperativas de ahorro y préstamo municipales.
+            Sistema de gestión para cooperativas de ahorro y crédito.
           </p>
         </div>
         <p className="text-sm text-primary-foreground/60">
