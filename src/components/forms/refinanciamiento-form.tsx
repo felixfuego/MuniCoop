@@ -95,7 +95,7 @@ export function RefinanciamientoForm({ prestamoOrigenId }: { prestamoOrigenId: s
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="comisionDesembolso">Comisión por desembolso (L.)</Label>
+          <Label htmlFor="comisionDesembolso">Comisión (L.)</Label>
           <Input
             id="comisionDesembolso"
             name="comisionDesembolso"
@@ -123,7 +123,7 @@ export function RefinanciamientoForm({ prestamoOrigenId }: { prestamoOrigenId: s
       {state?.error && <p className="text-sm text-destructive">{state.error}</p>}
 
       <Button type="submit" disabled={isPending}>
-        {isPending ? "Refinanciando..." : "Refinanciar préstamo"}
+        {isPending ? "Enviando..." : "Solicitar refinanciamiento"}
       </Button>
     </form>
   );

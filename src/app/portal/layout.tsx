@@ -1,3 +1,7 @@
+import Link from "next/link";
+import { KeyRound } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { requireSocio } from "@/lib/auth/session";
 import { SignOutButton } from "@/components/sign-out-button";
 import { PageTransition } from "@/components/motion/page-transition";
@@ -45,6 +49,13 @@ export default async function PortalLayout({
         <SidebarFooter>
           <div className="space-y-2 px-2 py-1.5 group-data-[collapsible=icon]:hidden">
             <p className="truncate text-sm font-medium">{socio.name}</p>
+            <Link
+              href="/cambiar-clave"
+              className={cn(buttonVariants({ variant: "ghost" }), "w-full justify-start gap-2")}
+            >
+              <KeyRound className="size-4" />
+              Cambiar contraseña
+            </Link>
             <SignOutButton redirectTo="/portal-login" />
           </div>
         </SidebarFooter>

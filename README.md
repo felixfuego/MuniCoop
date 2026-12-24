@@ -76,7 +76,15 @@ npm run dev
 
 ```bash
 npm run test       # unit tests (vitest)
+npm run test:db    # saldos, interés, préstamos y accesos contra PostgreSQL real
 npm run test:e2e   # e2e (playwright)
+```
+
+`test:db` borra y vuelve a crear los datos de la base indicada en `TEST_DATABASE_URL`, y solo acepta bases cuyo nombre termine en `_test`:
+
+```bash
+docker compose exec db createdb -U municoop municoop_test
+TEST_DATABASE_URL=postgres://municoop:municoop@localhost:5432/municoop_test npm run test:db
 ```
 
 Los tests e2e levantan la app automáticamente (`npm run dev`, ver `playwright.config.ts`) pero necesitan una base de datos con las migraciones y el seed aplicados (ver sección "Base de datos" arriba) — el login exitoso de backoffice usa el usuario ADMIN sembrado. Si es la primera vez que corrés Playwright en esta máquina, instalá los navegadores con:
@@ -85,13 +93,20 @@ Los tests e2e levantan la app automáticamente (`npm run dev`, ver `playwright.c
 npx playwright install --with-deps chromium
 ```
 
+## Reglas de negocio
+
+- **Personas distintas:** quien solicita un préstamo no lo aprueba, nadie firma dos niveles y quien solicitó o aprobó no desembolsa. También aplica al administrador. Hacen falta al menos 3 personas para un préstamo de un nivel, 4 para dos y 5 para tres. Un rol superior puede cubrir un nivel inferior.
+- **Abono a capital:** baja el capital desde la última cuota; el interés de las cuotas eliminadas no se cobra. Las cuotas vencidas no se tocan y la cuota en curso conserva su interés.
+- **Refinanciamiento:** es una solicitud que pasa por aprobación. Traslada el capital pendiente y el interés de las cuotas vencidas, no el futuro. Los gastos y la comisión se cobran aparte.
+- **Acceso:** 5 intentos cada 15 minutos por cuenta. Las contraseñas temporales se cambian al entrar. Desactivar un usuario o restablecer su contraseña cierra sus sesiones.
+
 ## Jobs programados
 
 Dos endpoints protegidos por `JOB_SECRET` (header `x-job-secret`), pensados para dispararse por cron externo (ej. GitHub Actions scheduled workflow, cron del proveedor de hosting):
 
 | Endpoint | Frecuencia sugerida | Qué hace |
 |---|---|---|
-| `POST /api/jobs/acumular-interes` | Mensual | Acumula intereses en cuentas de ahorro y aportación |
+| `POST /api/jobs/acumular-interes` | Mensual, a inicio de mes | Paga el interés del último mes terminado (hora de Honduras) en ahorros y aportaciones. Se puede repetir sin riesgo: cada cuenta recibe cada mes una sola vez, y si alguna falló, la siguiente corrida la completa |
 | `POST /api/jobs/notificar-cuotas` | Diaria | Envía un email a los socios con cuotas de préstamo que vencen en los próximos 3 días |
 
 ```bash

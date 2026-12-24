@@ -1,27 +1,48 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import type { Rol } from "@/generated/prisma/client";
+import { obtenerTitularVigente } from "@/server/services/acceso.service";
+
+/**
+ * Sesión comprobada contra la base: un usuario desactivado, con otro rol o con
+ * la contraseña restablecida pierde el acceso en su siguiente clic, sin esperar
+ * a que venza la cookie. `cache` evita repetir la consulta en una misma página.
+ */
+export const obtenerSesionVigente = cache(async () => {
+  const session = await auth();
+  if (!session?.user) return null;
+
+  const { id, tipo, sesionVersion } = session.user;
+  const vigente = await obtenerTitularVigente({ tipo, id }, sesionVersion);
+  return vigente ? { ...session.user, ...vigente } : null;
+});
 
 export async function requireStaff(roles?: Rol[]) {
-  const session = await auth();
+  const usuario = await obtenerSesionVigente();
 
-  if (!session?.user || session.user.tipo !== "STAFF") {
+  if (usuario?.tipo !== "STAFF") {
     redirect("/login");
   }
-
-  if (roles && (!session.user.rol || !roles.includes(session.user.rol))) {
+  if (usuario.debeCambiarPassword) {
+    redirect("/cambiar-clave");
+  }
+  if (roles && (!usuario.rol || !roles.includes(usuario.rol))) {
     redirect("/backoffice/dashboard");
   }
 
-  return session.user;
+  return usuario;
 }
 
 export async function requireSocio() {
-  const session = await auth();
+  const socio = await obtenerSesionVigente();
 
-  if (!session?.user || session.user.tipo !== "SOCIO" || !session.user.socioId) {
+  if (socio?.tipo !== "SOCIO" || !socio.socioId) {
     redirect("/portal-login");
   }
+  if (socio.debeCambiarPassword) {
+    redirect("/cambiar-clave");
+  }
 
-  return session.user;
+  return socio;
 }

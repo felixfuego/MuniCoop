@@ -30,6 +30,10 @@ export interface CrearSocioInput {
 }
 
 async function generarNumeroSocio(tx: Prisma.TransactionClient): Promise<string> {
+  // Turno único para numerar: dos altas simultáneas tomarían el mismo número y
+  // una fallaría. Se libera solo al terminar la transacción.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('municoop:numero_socio'))`;
+
   // Se basa en el numeroSocio más alto existente, no en un conteo: un conteo
   // se desalinea (y colisiona con el @unique) en cuanto se borra algún socio.
   const ultimo = await tx.socio.findFirst({
@@ -65,6 +69,14 @@ export async function crearSocio(input: CrearSocioInput, registradoPorId: string
       },
     });
 
+    await registrarAuditoria(tx, {
+      usuarioId: registradoPorId,
+      accion: "CREAR_SOCIO",
+      entidad: "Socio",
+      entidadId: socio.id,
+      detalle: { numeroSocio },
+    });
+
     return socio;
   });
 }
@@ -88,8 +100,36 @@ export interface ActualizarSocioInput {
   };
 }
 
-export async function actualizarSocio(socioId: string, input: ActualizarSocioInput) {
+/** Campos que cambian, con su valor anterior y el nuevo, para la auditoría. */
+function describirCambios(
+  antes: Record<string, unknown>,
+  despues: Record<string, string | undefined>,
+) {
+  const cambios: Record<string, { antes: string; despues: string }> = {};
+  for (const [campo, valor] of Object.entries(despues)) {
+    const anterior = String(antes[campo] ?? "");
+    const nuevo = valor ?? "";
+    if (anterior !== nuevo) cambios[campo] = { antes: anterior, despues: nuevo };
+  }
+  return cambios;
+}
+
+export async function actualizarSocio(
+  socioId: string,
+  input: ActualizarSocioInput,
+  actualizadoPorId: string,
+) {
   return db.$transaction(async (tx) => {
+    const { direccion: direccionAnterior, ...anterior } = await tx.socio.findUniqueOrThrow({
+      where: { id: socioId },
+      include: { direccion: true },
+    });
+    const { direccion, ...datos } = input;
+    const cambios = {
+      ...describirCambios(anterior, datos),
+      ...describirCambios(direccionAnterior ?? {}, direccion),
+    };
+
     const socio = await tx.socio.update({
       where: { id: socioId },
       data: {
@@ -107,6 +147,16 @@ export async function actualizarSocio(socioId: string, input: ActualizarSocioInp
       update: input.direccion,
       create: { ...input.direccion, socioId },
     });
+
+    if (Object.keys(cambios).length > 0) {
+      await registrarAuditoria(tx, {
+        usuarioId: actualizadoPorId,
+        accion: "ACTUALIZAR_SOCIO",
+        entidad: "Socio",
+        entidadId: socioId,
+        detalle: cambios,
+      });
+    }
 
     return socio;
   });
@@ -134,7 +184,7 @@ export async function activarAccesoPortal(socioId: string, emailPortal: string, 
 
   await db.socio.update({
     where: { id: socioId },
-    data: { emailPortal, passwordHash, debeCambiarPassword: true },
+    data: { emailPortal, passwordHash, debeCambiarPassword: true, sesionVersion: { increment: 1 } },
   });
 
   await registrarAuditoria(db, {

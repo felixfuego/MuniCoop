@@ -33,6 +33,7 @@ export const ESTADOS_CUOTA: Record<string, InfoEstado> = {
   PENDIENTE: { etiqueta: "Pendiente", variante: "warning" },
   PAGADA: { etiqueta: "Pagada", variante: "success" },
   VENCIDA: { etiqueta: "Vencida", variante: "destructive" },
+  REFINANCIADA: { etiqueta: "Refinanciada", variante: "outline" },
 };
 export const infoEstadoCuota = crearResolvedor(ESTADOS_CUOTA);
 

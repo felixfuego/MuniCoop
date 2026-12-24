@@ -1,3 +1,4 @@
+import { requireStaff } from "@/lib/auth/session";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Banknote, Download, FileText, PiggyBank, Plus, UserRound, Wallet } from "lucide-react";
@@ -19,6 +20,7 @@ export default async function SocioDetallePage({
 }: {
   params: Promise<{ socioId: string }>;
 }) {
+  await requireStaff();
   const { socioId } = await params;
   const socio = await obtenerSocioPorId(socioId);
 

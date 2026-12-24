@@ -3,13 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
-import { registrarAbonoCapitalExtraordinario } from "@/server/services/prestamo.service";
+import { montoSchema } from "@/lib/validaciones/monto";
+import { formatearLempiras } from "@/lib/utils";
+import {
+  AbonoExcedeSaldoError,
+  registrarAbonoCapitalExtraordinario,
+} from "@/server/services/prestamo.service";
 
 export type AbonoFormState = { error: string } | { success: string } | undefined;
 
 const abonoSchema = z.object({
   prestamoId: z.string().min(1),
-  monto: z.coerce.number().positive("El monto debe ser mayor a 0"),
+  monto: montoSchema,
   metodoPago: z.enum(["EFECTIVO", "TRANSFERENCIA", "CHEQUE", "DEDUCCION_PLANILLA"]),
   referencia: z.string().optional(),
 });
@@ -26,27 +31,33 @@ export async function registrarAbonoCapitalAction(
   }
   const d = parsed.data;
 
+  let mensaje: string;
   try {
-    await registrarAbonoCapitalExtraordinario({
+    const resultado = await registrarAbonoCapitalExtraordinario({
       prestamoId: d.prestamoId,
       monto: d.monto,
       metodoPago: d.metodoPago,
       referencia: d.referencia,
       registradoPorId: usuario.id,
     });
+    const { mesesReducidos, interesNoCobrado, liquidado } = resultado;
+    mensaje = liquidado ? "Abono registrado. El préstamo quedó pagado." : "Abono registrado.";
+    if (mesesReducidos > 0) {
+      mensaje += ` ${mesesReducidos} cuota(s) menos y ${formatearLempiras(interesNoCobrado)} de interés que el socio ya no paga.`;
+    }
   } catch (error) {
-    if (error instanceof Error && error.message === "ABONO_EXCEDE_SALDO") {
-      return { error: "El abono no puede ser mayor al saldo pendiente del préstamo." };
+    if (error instanceof AbonoExcedeSaldoError) {
+      return { error: `El abono máximo hoy es ${formatearLempiras(error.maximo)}.` };
     }
     if (error instanceof Error && error.message === "ESTADO_INVALIDO") {
       return { error: "El préstamo no está activo." };
     }
-    if (error instanceof Error && error.message === "SIN_CUOTAS_PENDIENTES") {
-      return { error: "El préstamo no tiene cuotas pendientes." };
+    if (error instanceof Error && error.message === "SIN_CUOTAS_POR_VENCER") {
+      return { error: "El préstamo no tiene cuotas por vencer a las que abonar." };
     }
     throw error;
   }
 
   revalidatePath(`/backoffice/prestamos/${d.prestamoId}`);
-  return { success: "Abono a capital registrado." };
+  return { success: mensaje };
 }

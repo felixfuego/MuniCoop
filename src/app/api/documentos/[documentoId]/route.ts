@@ -32,8 +32,9 @@ export async function GET(
   return new NextResponse(documento.contenido, {
     headers: {
       "Content-Type": documento.mimeType,
-      "Content-Disposition": `inline; filename="${documento.nombreArchivo}"`,
+      "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(documento.nombreArchivo)}`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

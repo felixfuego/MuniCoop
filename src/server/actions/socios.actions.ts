@@ -120,7 +120,7 @@ export async function actualizarSocioAction(
   _prevState: SocioFormState,
   formData: FormData,
 ): Promise<SocioFormState> {
-  await requireStaff(["ADMIN", "CAJERO", "ANALISTA_CREDITO"]);
+  const usuario = await requireStaff(["ADMIN", "CAJERO", "ANALISTA_CREDITO"]);
 
   const socioId = formData.get("socioId");
   if (typeof socioId !== "string" || !socioId) {
@@ -151,7 +151,7 @@ export async function actualizarSocioAction(
         avenida: d.avenida,
         referencias: d.referenciasDireccion,
       },
-    });
+    }, usuario.id);
   } catch (error) {
     const mensaje = mensajeErrorUnicidadSocio(error);
     if (mensaje) return { error: mensaje };

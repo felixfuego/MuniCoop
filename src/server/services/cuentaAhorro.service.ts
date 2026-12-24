@@ -4,17 +4,23 @@ import { registrarAuditoria } from "@/server/services/audit.service";
 
 export async function registrarMovimientoAhorro(args: {
   cuentaAhorroId: string;
-  tipo: "DEPOSITO" | "RETIRO" | "INTERES";
+  tipo: "DEPOSITO" | "RETIRO";
   monto: number | string | Prisma.Decimal;
   descripcion?: string;
   registradoPorId?: string;
 }) {
   return db.$transaction(async (tx) => {
+    // Bloquea la cuenta hasta terminar: sin esto, dos movimientos simultáneos leen
+    // el mismo saldo y uno pisa al otro.
+    await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE id = ${args.cuentaAhorroId} FOR UPDATE`;
     const cuenta = await tx.cuentaAhorro.findUniqueOrThrow({
       where: { id: args.cuentaAhorroId },
     });
     const monto = new Prisma.Decimal(args.monto);
 
+    if (cuenta.estado !== "ACTIVO") {
+      throw new Error("CUENTA_INACTIVA");
+    }
     if (args.tipo === "RETIRO" && monto.greaterThan(cuenta.saldo)) {
       throw new Error("SALDO_INSUFICIENTE");
     }

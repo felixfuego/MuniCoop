@@ -8,7 +8,13 @@ import {
 } from "@/components/ui/card";
 import { PortalLoginForm } from "./login-form";
 
-export default function PortalLoginPage() {
+export default async function PortalLoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ clave?: string }>;
+}) {
+  const { clave } = await searchParams;
+
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
@@ -16,6 +22,11 @@ export default function PortalLoginPage() {
         <CardDescription>Consulta tus ahorros y préstamos</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {clave === "cambiada" && (
+          <p className="rounded-md bg-success/10 p-3 text-sm">
+            Contraseña guardada. Ingresa con la nueva.
+          </p>
+        )}
         <PortalLoginForm />
         <p className="text-center text-sm text-muted-foreground">
           ¿Eres personal de la cooperativa?{" "}

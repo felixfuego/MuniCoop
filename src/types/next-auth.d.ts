@@ -8,6 +8,7 @@ declare module "@auth/core/types" {
     tipo: PrincipalTipo;
     rol?: Rol;
     socioId?: string;
+    sesionVersion: number;
   }
 
   interface Session {
@@ -16,6 +17,7 @@ declare module "@auth/core/types" {
       tipo: PrincipalTipo;
       rol?: Rol;
       socioId?: string;
+      sesionVersion: number;
     } & DefaultSession["user"];
   }
 }
@@ -25,5 +27,6 @@ declare module "@auth/core/jwt" {
     tipo?: PrincipalTipo;
     rol?: Rol;
     socioId?: string;
+    sesionVersion?: number;
   }
 }

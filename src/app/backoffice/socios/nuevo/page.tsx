@@ -1,6 +1,8 @@
+import { requireStaff } from "@/lib/auth/session";
 import { SocioForm } from "@/components/forms/socio-form";
 
-export default function NuevoSocioPage() {
+export default async function NuevoSocioPage() {
+  await requireStaff();
   return (
     <div className="space-y-6">
       <div>

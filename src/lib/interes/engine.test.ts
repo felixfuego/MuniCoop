@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
-import { calcularInteresMensual } from "./engine";
+import { calcularInteresMensual, periodoAPagar } from "./engine";
 
 function d(valor: number) {
   return new Prisma.Decimal(valor);
@@ -23,5 +23,15 @@ describe("calcularInteresMensual", () => {
 
   it("devuelve 0 cuando el saldo es 0", () => {
     expect(calcularInteresMensual(d(0), d(0.05)).toFixed(2)).toBe("0.00");
+  });
+});
+
+describe("periodoAPagar", () => {
+  it("es el último mes terminado, en hora de Honduras", () => {
+    expect(periodoAPagar(new Date("2026-12-01T12:00:00Z"))).toBe("2026-11");
+    expect(periodoAPagar(new Date("2026-12-31T12:00:00Z"))).toBe("2026-11");
+    expect(periodoAPagar(new Date("2027-01-15T12:00:00Z"))).toBe("2026-12");
+    // 1 de enero 03:00 UTC todavía es 31 de diciembre en Honduras.
+    expect(periodoAPagar(new Date("2027-01-01T03:00:00Z"))).toBe("2026-11");
   });
 });

@@ -1,3 +1,4 @@
+import { requireStaff } from "@/lib/auth/session";
 import Link from "next/link";
 import { UserPlus, Users } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,7 @@ export default async function SociosPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
+  await requireStaff();
   const { q } = await searchParams;
   const socios = await listarSocios(q);
 

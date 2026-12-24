@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
 import {
   aplicarAbonoCapitalExtraordinario,
+  calcularMaximoAbono,
+  calcularSaldoRefinanciable,
+  estaVencida,
   generarTablaAmortizacion,
   generarTablaRefinanciamiento,
 } from "./engine";
@@ -103,55 +106,109 @@ describe("generarTablaAmortizacion", () => {
   });
 });
 
+const inicio = new Date(2026, 0, 15);
+const suma = (cuotas: { cuota: Decimal }[]) => cuotas.reduce((acc, c) => acc.plus(c.cuota), d(0));
+
 describe("aplicarAbonoCapitalExtraordinario", () => {
-  it("mantiene la cuota fija y acorta el plazo restante", () => {
-    const tabla = generarTablaAmortizacion({ monto: 10000, tasaMensual: 0.015, meses: 24 });
-    // Simula que ya se pagaron las primeras 12 cuotas: quedan pendientes 13..24.
-    const pendientesAntes = tabla.cuotas.slice(12);
-    expect(pendientesAntes).toHaveLength(12);
+  const { cuotas } = generarTablaAmortizacion({
+    monto: 10000,
+    tasaMensual: 0.015,
+    meses: 24,
+    fechaInicio: inicio,
+  });
 
-    const pendientesDespues = aplicarAbonoCapitalExtraordinario({
-      cuotasPendientes: pendientesAntes,
-      montoAbono: 2000,
+  it("no pierde ni un centavo: la deuda baja el abono más el interés de las cuotas eliminadas", () => {
+    const despues = aplicarAbonoCapitalExtraordinario({
+      cuotasPendientes: cuotas,
+      montoAbono: 500,
+      fecha: inicio,
     });
 
-    // 2000 / 566.67 ~= 3.53 cuotas completas eliminadas del final, quedando una parcial.
-    expect(pendientesDespues.length).toBeLessThan(pendientesAntes.length);
+    // 500 cubre el capital de la cuota 24 (416.59) y 83.41 de la 23.
+    expect(despues).toHaveLength(23);
+    expect(despues.at(-1)!.abonoCapital.toFixed(2)).toBe("333.26");
+    expect(despues.at(-1)!.abonoInteres.toFixed(2)).toBe("150.00");
+    expect(suma(cuotas).minus(suma(despues)).toFixed(2)).toBe("650.00");
+    expect(despues[0].saldoPendiente.toFixed(2)).toBe(
+      suma(despues).minus(despues[0].cuota).toFixed(2),
+    );
+    expect(despues.at(-1)!.saldoPendiente.toFixed(2)).toBe("0.00");
+  });
 
-    // Las cuotas regulares que quedan conservan la misma cuota fija original,
-    // excepto posiblemente la última (parcial).
-    for (const cuota of pendientesDespues.slice(0, -1)) {
-      expect(cuota.cuota.toFixed(2)).toBe("566.67");
+  it("baja el capital exactamente en el abono, para cualquier monto", () => {
+    const capital = (cs: typeof cuotas) => cs.reduce((acc, c) => acc.plus(c.abonoCapital), d(0));
+    for (const monto of ["0.01", "416.59", "416.60", "1132", "2000", "9583.33", "10000"]) {
+      const despues = aplicarAbonoCapitalExtraordinario({
+        cuotasPendientes: cuotas,
+        montoAbono: monto,
+        fecha: inicio,
+      });
+      expect(capital(cuotas).minus(capital(despues)).toFixed(2)).toBe(d(monto).toFixed(2));
     }
-
-    expect(pendientesDespues.at(-1)?.saldoPendiente.toFixed(2)).toBe("0.00");
-
-    // El total restante a pagar debe haber bajado exactamente en el monto del abono.
-    const totalAntes = pendientesAntes.reduce((acc, c) => acc.plus(c.cuota), d(0));
-    const totalDespues = pendientesDespues.reduce((acc, c) => acc.plus(c.cuota), d(0));
-    expect(totalAntes.minus(totalDespues).toFixed(2)).toBe("2000.00");
   });
 
-  it("liquida el préstamo si el abono cubre todo el saldo restante", () => {
-    const tabla = generarTablaAmortizacion({ monto: 1000, tasaMensual: 0.01, meses: 2 });
-    const totalPendiente = tabla.cuotas.reduce((acc, c) => acc.plus(c.cuota), d(0));
-
-    const resultado = aplicarAbonoCapitalExtraordinario({
-      cuotasPendientes: tabla.cuotas,
-      montoAbono: totalPendiente,
+  it("deja intactas las cuotas vencidas y las regulares", () => {
+    // El 1 de abril ya vencieron las cuotas 1 (15-feb) y 2 (15-mar).
+    const despues = aplicarAbonoCapitalExtraordinario({
+      cuotasPendientes: cuotas,
+      montoAbono: 9000,
+      fecha: new Date(2026, 3, 1),
     });
-
-    expect(resultado).toHaveLength(0);
+    expect(despues.map((c) => c.numero)).toEqual([1, 2, 3]);
+    expect(despues[0].cuota.toFixed(2)).toBe("566.67");
+    expect(despues[1].cuota.toFixed(2)).toBe("566.67");
+    expect(despues[2].abonoCapital.toFixed(2)).toBe("166.66");
   });
 
-  it("rechaza un abono no positivo o sin cuotas pendientes", () => {
-    const tabla = generarTablaAmortizacion({ monto: 1000, tasaMensual: 0.01, meses: 2 });
-    expect(() =>
-      aplicarAbonoCapitalExtraordinario({ cuotasPendientes: tabla.cuotas, montoAbono: 0 }),
-    ).toThrow();
-    expect(() =>
-      aplicarAbonoCapitalExtraordinario({ cuotasPendientes: [], montoAbono: 100 }),
-    ).toThrow();
+  it("cobra el interés de la cuota en curso antes de liquidar", () => {
+    expect(calcularMaximoAbono(cuotas, inicio).toFixed(2)).toBe("10150.00");
+
+    const soloCapital = aplicarAbonoCapitalExtraordinario({
+      cuotasPendientes: cuotas,
+      montoAbono: 10000,
+      fecha: inicio,
+    });
+    expect(soloCapital).toHaveLength(1);
+    expect(soloCapital[0].cuota.toFixed(2)).toBe("150.00");
+
+    const liquidado = aplicarAbonoCapitalExtraordinario({
+      cuotasPendientes: cuotas,
+      montoAbono: 10150,
+      fecha: inicio,
+    });
+    expect(liquidado).toHaveLength(0);
+  });
+
+  it("rechaza un abono no positivo, excesivo o sin cuotas por vencer", () => {
+    const abonar = (montoAbono: number, cuotasPendientes = cuotas, fecha = inicio) =>
+      aplicarAbonoCapitalExtraordinario({ cuotasPendientes, montoAbono, fecha });
+    expect(() => abonar(0)).toThrow();
+    expect(() => abonar(10150.01)).toThrow();
+    expect(() => abonar(100, [])).toThrow();
+    expect(() => abonar(100, cuotas, new Date(2030, 0, 1))).toThrow();
+  });
+});
+
+describe("estaVencida", () => {
+  it("no vence el mismo día, sino al siguiente", () => {
+    const cuota = { fechaVencimiento: new Date(2026, 1, 15) };
+    expect(estaVencida(cuota, new Date(2026, 1, 15, 23, 59))).toBe(false);
+    expect(estaVencida(cuota, new Date(2026, 1, 16))).toBe(true);
+  });
+});
+
+describe("calcularSaldoRefinanciable", () => {
+  it("traslada el capital y solo el interés vencido", () => {
+    const { cuotas } = generarTablaAmortizacion({
+      monto: 10000,
+      tasaMensual: 0.015,
+      meses: 24,
+      fechaInicio: inicio,
+    });
+    expect(calcularSaldoRefinanciable(cuotas, inicio).total.toFixed(2)).toBe("10000.00");
+    expect(calcularSaldoRefinanciable(cuotas, new Date(2026, 3, 1)).total.toFixed(2)).toBe(
+      "10300.00",
+    );
   });
 });
 

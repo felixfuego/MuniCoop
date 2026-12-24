@@ -23,6 +23,7 @@ export async function crearUsuario(input: CrearUsuarioInput, creadoPorId: string
       rol: input.rol,
       nivelAprobacionMax: input.nivelAprobacionMax ?? null,
       passwordHash,
+      debeCambiarPassword: true,
     },
   });
 
@@ -75,6 +76,7 @@ export async function actualizarUsuario(
       rol: input.rol,
       nivelAprobacionMax: input.nivelAprobacionMax ?? null,
       activo: input.activo,
+      ...(!input.activo && { sesionVersion: { increment: 1 } }),
     },
   });
 
@@ -83,6 +85,11 @@ export async function actualizarUsuario(
     accion: "ACTUALIZAR_USUARIO",
     entidad: "Usuario",
     entidadId: usuario.id,
+    detalle: {
+      rol: usuario.rol,
+      nivelAprobacionMax: usuario.nivelAprobacionMax,
+      activo: usuario.activo,
+    },
   });
 
   return usuario;
@@ -94,7 +101,7 @@ export async function restablecerPassword(usuarioId: string, restablecidoPorId: 
 
   const usuario = await db.usuario.update({
     where: { id: usuarioId },
-    data: { passwordHash },
+    data: { passwordHash, debeCambiarPassword: true, sesionVersion: { increment: 1 } },
   });
 
   await registrarAuditoria(db, {

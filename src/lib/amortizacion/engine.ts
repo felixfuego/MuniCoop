@@ -95,59 +95,96 @@ export function generarTablaAmortizacion(
   };
 }
 
+const UN_DIA_MS = 24 * 60 * 60 * 1000;
+
+/** Una cuota está vencida desde el día siguiente a su fecha: el mismo día todavía se puede pagar. */
+export function estaVencida(cuota: { fechaVencimiento: Date }, fecha: Date): boolean {
+  return cuota.fechaVencimiento.getTime() + UN_DIA_MS <= fecha.getTime();
+}
+
+function sumar(cuotas: CuotaCalculada[], campo: "abonoCapital" | "abonoInteres" | "cuota"): Decimal {
+  return cuotas.reduce((acc, c) => acc.plus(c[campo]), new Decimal(0));
+}
+
 /**
- * Aplica un abono a capital extraordinario sobre las cuotas aún pendientes
- * de un préstamo. Regla de negocio: la cuota mensual (capital+interés) de
- * las cuotas regulares restantes NO cambia; el abono simplemente se resta
- * del saldo total pendiente, acortando el plazo (se eliminan cuotas del
- * final, y la que quede en el límite puede reducirse parcialmente).
+ * Lo máximo que se puede abonar: todo el capital por vencer más el interés de
+ * la cuota en curso. Con ese monto el préstamo queda sin cuotas por vencer.
+ */
+export function calcularMaximoAbono(cuotasSinPagar: CuotaCalculada[], fecha: Date): Decimal {
+  const porVencer = cuotasSinPagar.filter((c) => !estaVencida(c, fecha));
+  if (porVencer.length === 0) return new Decimal(0);
+  return sumar(porVencer, "abonoCapital").plus(porVencer[0].abonoInteres);
+}
+
+/**
+ * Aplica un abono a capital extraordinario. Reglas de negocio:
+ * - El abono baja el capital, empezando por la última cuota, y acorta el plazo.
+ *   Las cuotas que quedan completas no cambian.
+ * - El interés de las cuotas eliminadas ya no se cobra.
+ * - Las cuotas vencidas no se tocan: se deben completas.
+ * - La cuota en curso (la próxima por vencer) conserva su interés aunque su
+ *   capital quede en cero; solo lo cubre lo que sobre después del capital.
  */
 export function aplicarAbonoCapitalExtraordinario(args: {
   cuotasPendientes: CuotaCalculada[];
   montoAbono: Decimal.Value;
+  fecha?: Date;
 }): CuotaCalculada[] {
   const montoAbono = new Decimal(args.montoAbono);
+  const fecha = args.fecha ?? new Date();
 
   if (montoAbono.lessThanOrEqualTo(0)) {
     throw new Error("El abono debe ser mayor a 0");
   }
-  if (args.cuotasPendientes.length === 0) {
-    throw new Error("No hay cuotas pendientes a las que aplicar el abono");
+
+  const vencidas = args.cuotasPendientes.filter((c) => estaVencida(c, fecha));
+  const porVencer = args.cuotasPendientes.filter((c) => !estaVencida(c, fecha));
+  if (porVencer.length === 0) {
+    throw new Error("No hay cuotas por vencer a las que aplicar el abono");
+  }
+  if (montoAbono.greaterThan(calcularMaximoAbono(args.cuotasPendientes, fecha))) {
+    throw new Error("El abono es mayor que el saldo por vencer");
   }
 
-  const nuevasCuotas = [...args.cuotasPendientes];
   let restante = montoAbono;
 
-  while (restante.greaterThan(0) && nuevasCuotas.length > 0) {
-    const ultima = nuevasCuotas[nuevasCuotas.length - 1];
-
-    if (restante.greaterThanOrEqualTo(ultima.cuota)) {
-      restante = restante.minus(ultima.cuota);
-      nuevasCuotas.pop();
-      continue;
-    }
-
-    // Reducción parcial de la última cuota restante (nuevo plazo final más corto).
-    const nuevoAbonoCapital = Decimal.max(0, ultima.abonoCapital.minus(restante));
-    nuevasCuotas[nuevasCuotas.length - 1] = {
-      ...ultima,
-      abonoCapital: nuevoAbonoCapital,
-      cuota: nuevoAbonoCapital.plus(ultima.abonoInteres),
-    };
-    restante = new Decimal(0);
+  while (porVencer.length > 1 && restante.greaterThanOrEqualTo(porVencer.at(-1)!.abonoCapital)) {
+    restante = restante.minus(porVencer.pop()!.abonoCapital);
   }
 
-  const totalRestante = nuevasCuotas.reduce((acc, c) => acc.plus(c.cuota), new Decimal(0));
-  let cuotaAcumulada = new Decimal(0);
+  if (restante.greaterThan(0)) {
+    const ultima = porVencer.pop()!;
+    const aCapital = Decimal.min(restante, ultima.abonoCapital);
+    const aInteres = restante.minus(aCapital);
+    const abonoCapital = ultima.abonoCapital.minus(aCapital);
+    const abonoInteres = ultima.abonoInteres.minus(aInteres);
+    const cuota = abonoCapital.plus(abonoInteres);
+    if (cuota.greaterThan(0)) porVencer.push({ ...ultima, abonoCapital, abonoInteres, cuota });
+  }
 
-  return nuevasCuotas.map((cuota, indice) => {
-    cuotaAcumulada = cuotaAcumulada.plus(cuota.cuota);
-    const esUltima = indice === nuevasCuotas.length - 1;
-    return {
-      ...cuota,
-      saldoPendiente: esUltima ? new Decimal(0) : totalRestante.minus(cuotaAcumulada),
-    };
+  const resultado = [...vencidas, ...porVencer];
+  let saldo = sumar(resultado, "cuota");
+  return resultado.map((cuota) => {
+    saldo = saldo.minus(cuota.cuota);
+    return { ...cuota, saldoPendiente: saldo };
   });
+}
+
+/**
+ * Saldo que se traslada al refinanciar: todo el capital sin pagar más el
+ * interés de las cuotas ya vencidas. El interés futuro no se traslada, porque
+ * el préstamo nuevo cobra el suyo.
+ */
+export function calcularSaldoRefinanciable(
+  cuotasSinPagar: CuotaCalculada[],
+  fecha: Date,
+): { capital: Decimal; interes: Decimal; total: Decimal } {
+  const capital = sumar(cuotasSinPagar, "abonoCapital");
+  const interes = sumar(
+    cuotasSinPagar.filter((c) => estaVencida(c, fecha)),
+    "abonoInteres",
+  );
+  return { capital, interes, total: capital.plus(interes) };
 }
 
 /** Genera la tabla de un préstamo nuevo producto de un refinanciamiento. */

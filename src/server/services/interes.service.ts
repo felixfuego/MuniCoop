@@ -1,84 +1,130 @@
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { calcularInteresMensual } from "@/lib/interes/engine";
+import { calcularInteresMensual, periodoAPagar } from "@/lib/interes/engine";
+import { registrarAuditoria } from "@/server/services/audit.service";
+
+type ResultadoCuenta = "procesada" | "omitida" | "yaPagada";
 
 async function obtenerTasaVigente(
   tipoCuenta: "AHORRO" | "APORTACION",
+  fecha: Date,
 ): Promise<Prisma.Decimal | null> {
-  const ahora = new Date();
   const config = await db.configuracionInteres.findFirst({
     where: {
       tipoCuenta,
-      vigenteDesde: { lte: ahora },
-      OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: ahora } }],
+      vigenteDesde: { lte: fecha },
+      OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: fecha } }],
     },
     orderBy: { vigenteDesde: "desc" },
   });
   return config?.tasaAnual ?? null;
 }
 
-export async function acumularInteresAhorros() {
-  const tasaAnual = await obtenerTasaVigente("AHORRO");
-  if (!tasaAnual) return { procesadas: 0, omitidas: 0 };
+/**
+ * Paga el mes a cada cuenta en su propia transacción. Si una falla, las demás
+ * siguen; al volver a correr la tarea solo se pagan las que faltan.
+ */
+async function pagarCuentas(
+  tipoCuenta: "AHORRO" | "APORTACION",
+  periodo: string,
+  cuentaIds: string[],
+  pagar: (cuentaId: string) => Promise<ResultadoCuenta>,
+) {
+  const resumen = { periodo, procesadas: 0, omitidas: 0, yaPagadas: 0, fallidas: 0 };
 
-  const cuentas = await db.cuentaAhorro.findMany({ where: { estado: "ACTIVO" } });
-  let procesadas = 0;
-  let omitidas = 0;
-
-  for (const cuenta of cuentas) {
-    const interes = calcularInteresMensual(cuenta.saldo, tasaAnual);
-    if (interes.lessThanOrEqualTo(0)) {
-      omitidas++;
-      continue;
+  for (const id of cuentaIds) {
+    try {
+      const resultado = await pagar(id);
+      if (resultado === "procesada") resumen.procesadas++;
+      else if (resultado === "omitida") resumen.omitidas++;
+      else resumen.yaPagadas++;
+    } catch (error) {
+      resumen.fallidas++;
+      console.error(`No se pudo pagar el interés ${periodo} de la cuenta ${id}:`, error);
     }
-    const saldoResultante = cuenta.saldo.plus(interes);
-    await db.$transaction([
-      db.cuentaAhorro.update({ where: { id: cuenta.id }, data: { saldo: saldoResultante } }),
-      db.movimientoAhorro.create({
-        data: {
-          cuentaAhorroId: cuenta.id,
-          tipo: "INTERES",
-          monto: interes,
-          saldoResultante,
-          descripcion: "Interés mensual sobre saldo de ahorro",
-        },
-      }),
-    ]);
-    procesadas++;
   }
 
-  return { procesadas, omitidas };
+  await registrarAuditoria(db, {
+    accion: "PAGAR_INTERES_MENSUAL",
+    entidad: tipoCuenta === "AHORRO" ? "CuentaAhorro" : "CuentaAportacion",
+    entidadId: periodo,
+    detalle: resumen,
+  });
+
+  return resumen;
 }
 
-export async function acumularInteresAportaciones() {
-  const tasaAnual = await obtenerTasaVigente("APORTACION");
-  if (!tasaAnual) return { procesadas: 0, omitidas: 0 };
+export async function acumularInteresAhorros(ahora = new Date()) {
+  const periodo = periodoAPagar(ahora);
+  const tasaAnual = await obtenerTasaVigente("AHORRO", ahora);
+  const cuentas = tasaAnual
+    ? await db.cuentaAhorro.findMany({ where: { estado: "ACTIVO" }, select: { id: true } })
+    : [];
 
-  const cuentas = await db.cuentaAportacion.findMany({ where: { estado: "ACTIVO" } });
-  let procesadas = 0;
-  let omitidas = 0;
+  return pagarCuentas("AHORRO", periodo, cuentas.map((c) => c.id), (cuentaId) =>
+    db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM cuentas_ahorro WHERE id = ${cuentaId} FOR UPDATE`;
+      const pagado = await tx.movimientoAhorro.count({
+        where: { cuentaAhorroId: cuentaId, periodoInteres: periodo },
+      });
+      if (pagado > 0) return "yaPagada";
 
-  for (const cuenta of cuentas) {
-    const interes = calcularInteresMensual(cuenta.saldo, tasaAnual);
-    if (interes.lessThanOrEqualTo(0)) {
-      omitidas++;
-      continue;
-    }
-    const saldoResultante = cuenta.saldo.plus(interes);
-    await db.$transaction([
-      db.cuentaAportacion.update({ where: { id: cuenta.id }, data: { saldo: saldoResultante } }),
-      db.movimientoAportacion.create({
+      const cuenta = await tx.cuentaAhorro.findUniqueOrThrow({ where: { id: cuentaId } });
+      const interes = calcularInteresMensual(cuenta.saldo, tasaAnual!);
+      if (interes.lessThanOrEqualTo(0)) return "omitida";
+
+      const saldoResultante = cuenta.saldo.plus(interes);
+      await tx.cuentaAhorro.update({ where: { id: cuentaId }, data: { saldo: saldoResultante } });
+      await tx.movimientoAhorro.create({
         data: {
-          cuentaAportacionId: cuenta.id,
+          cuentaAhorroId: cuentaId,
           tipo: "INTERES",
           monto: interes,
           saldoResultante,
-          descripcion: "Interés mensual sobre saldo de aportación",
+          periodoInteres: periodo,
+          descripcion: `Interés de ahorro del mes ${periodo}`,
         },
-      }),
-    ]);
-    procesadas++;
-  }
+      });
+      return "procesada";
+    }),
+  );
+}
 
-  return { procesadas, omitidas };
+export async function acumularInteresAportaciones(ahora = new Date()) {
+  const periodo = periodoAPagar(ahora);
+  const tasaAnual = await obtenerTasaVigente("APORTACION", ahora);
+  const cuentas = tasaAnual
+    ? await db.cuentaAportacion.findMany({ where: { estado: "ACTIVO" }, select: { id: true } })
+    : [];
+
+  return pagarCuentas("APORTACION", periodo, cuentas.map((c) => c.id), (cuentaId) =>
+    db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM cuentas_aportacion WHERE id = ${cuentaId} FOR UPDATE`;
+      const pagado = await tx.movimientoAportacion.count({
+        where: { cuentaAportacionId: cuentaId, periodoInteres: periodo },
+      });
+      if (pagado > 0) return "yaPagada";
+
+      const cuenta = await tx.cuentaAportacion.findUniqueOrThrow({ where: { id: cuentaId } });
+      const interes = calcularInteresMensual(cuenta.saldo, tasaAnual!);
+      if (interes.lessThanOrEqualTo(0)) return "omitida";
+
+      const saldoResultante = cuenta.saldo.plus(interes);
+      await tx.cuentaAportacion.update({
+        where: { id: cuentaId },
+        data: { saldo: saldoResultante },
+      });
+      await tx.movimientoAportacion.create({
+        data: {
+          cuentaAportacionId: cuentaId,
+          tipo: "INTERES",
+          monto: interes,
+          saldoResultante,
+          periodoInteres: periodo,
+          descripcion: `Interés de aportación del mes ${periodo}`,
+        },
+      });
+      return "procesada";
+    }),
+  );
 }

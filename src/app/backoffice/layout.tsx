@@ -1,3 +1,7 @@
+import Link from "next/link";
+import { KeyRound } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { requireStaff } from "@/lib/auth/session";
 import { SignOutButton } from "@/components/sign-out-button";
 import { PageTransition } from "@/components/motion/page-transition";
@@ -48,6 +52,13 @@ export default async function BackofficeLayout({
               <p className="truncate font-medium">{usuario.name}</p>
               <p className="truncate text-xs text-muted-foreground">{usuario.rol}</p>
             </div>
+            <Link
+              href="/cambiar-clave"
+              className={cn(buttonVariants({ variant: "ghost" }), "w-full justify-start gap-2")}
+            >
+              <KeyRound className="size-4" />
+              Cambiar contraseña
+            </Link>
             <SignOutButton redirectTo="/login" />
           </div>
         </SidebarFooter>

@@ -1,3 +1,4 @@
+import { requireStaff } from "@/lib/auth/session";
 import { redirect } from "next/navigation";
 import { PrestamoForm } from "@/components/forms/prestamo-form";
 import { obtenerSocioPorId } from "@/server/services/socio.service";
@@ -7,6 +8,7 @@ export default async function NuevoPrestamoPage({
 }: {
   searchParams: Promise<{ socioId?: string }>;
 }) {
+  await requireStaff();
   const { socioId } = await searchParams;
   if (!socioId) {
     redirect("/backoffice/socios");

@@ -1,8 +1,8 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Mail } from "nodemailer";
 
-let transportador: nodemailer.Transporter | undefined;
+let transportador: Mail | undefined;
 
-function obtenerTransportador(): nodemailer.Transporter {
+function obtenerTransportador(): Mail {
   if (transportador) return transportador;
 
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD } = process.env;

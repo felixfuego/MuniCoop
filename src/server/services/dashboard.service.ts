@@ -1,28 +1,29 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import { CUOTA_SIN_PAGAR } from "@/server/services/cuotas";
 
 export async function obtenerResumenDashboard() {
-  const [totalSocios, prestamosActivos, prestamosEnAprobacion, ahorros, aportaciones] =
+  const [totalSocios, prestamosActivos, prestamosEnAprobacion, ahorros, aportaciones, capital] =
     await Promise.all([
       db.socio.count({ where: { estado: "ACTIVO" } }),
-      db.prestamo.findMany({
-        where: { estado: "ACTIVO" },
-        select: { montoSolicitado: true },
-      }),
+      db.prestamo.count({ where: { estado: { in: ["ACTIVO", "EN_MORA"] } } }),
       db.prestamo.count({ where: { estado: "EN_APROBACION" } }),
       db.cuentaAhorro.aggregate({ _sum: { saldo: true } }),
       db.cuentaAportacion.aggregate({ _sum: { saldo: true } }),
+      db.cuotaAmortizacion.aggregate({
+        where: {
+          estado: { in: CUOTA_SIN_PAGAR },
+          prestamo: { estado: { in: ["ACTIVO", "EN_MORA"] } },
+        },
+        _sum: { abonoCapital: true },
+      }),
     ]);
-
-  const carteraActiva = prestamosActivos.reduce(
-    (acc, p) => acc.plus(p.montoSolicitado),
-    new Prisma.Decimal(0),
-  );
 
   return {
     totalSocios,
-    prestamosActivos: prestamosActivos.length,
-    carteraActiva,
+    prestamosActivos,
+    /** Capital que los socios todavía deben, sin intereses. */
+    carteraActiva: capital._sum.abonoCapital ?? new Prisma.Decimal(0),
     prestamosEnAprobacion,
     totalAhorros: ahorros._sum.saldo ?? new Prisma.Decimal(0),
     totalAportaciones: aportaciones._sum.saldo ?? new Prisma.Decimal(0),

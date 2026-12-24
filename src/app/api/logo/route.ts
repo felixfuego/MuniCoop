@@ -15,6 +15,9 @@ export async function GET() {
     headers: {
       "Content-Type": configuracion.logoMimeType,
       "Cache-Control": "public, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+      // Un SVG puede traer código: abierto directamente, que no se ejecute.
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     },
   });
 }

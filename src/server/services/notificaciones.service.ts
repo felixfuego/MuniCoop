@@ -26,7 +26,7 @@ export async function notificarDecisionPrestamo(prestamo: Prestamo): Promise<voi
     await enviarEmail({
       to: socio.email,
       subject: "Tu préstamo fue aprobado",
-      html: `<p>Hola ${socio.nombres},</p><p>Tu solicitud de préstamo por ${monto} fue aprobada. En breve será desembolsado.</p>`,
+      html: `<p>Hola ${socio.nombres},</p><p>Tu solicitud de préstamo por ${monto} fue aprobada.</p>`,
     });
   } else {
     await enviarEmail({
@@ -40,6 +40,15 @@ export async function notificarDecisionPrestamo(prestamo: Prestamo): Promise<voi
 export async function notificarDesembolsoPrestamo(prestamo: Prestamo): Promise<void> {
   const socio = await obtenerSocioNotificable(prestamo.socioId);
   if (!socio) return;
+
+  if (prestamo.prestamoOrigenId) {
+    await enviarEmail({
+      to: socio.email,
+      subject: "Tu refinanciamiento está vigente",
+      html: `<p>Hola ${socio.nombres},</p><p>Tu préstamo anterior quedó cerrado y su saldo de ${formatearLempiras(prestamo.montoSolicitado)} pasó a un préstamo nuevo desde el ${formatearFecha(prestamo.fechaDesembolso)}.</p>`,
+    });
+    return;
+  }
 
   await enviarEmail({
     to: socio.email,
@@ -66,18 +75,25 @@ export async function notificarCuotasProximasAVencer(diasAntes = 3) {
   });
 
   let enviados = 0;
+  let fallidos = 0;
 
   for (const cuota of cuotas) {
     const socio = await obtenerSocioNotificable(cuota.prestamo.socioId);
     if (!socio) continue;
 
-    await enviarEmail({
-      to: socio.email,
-      subject: "Tu cuota está por vencer",
-      html: `<p>Hola ${socio.nombres},</p><p>Tu cuota #${cuota.numeroCuota} por ${formatearLempiras(cuota.cuota)} vence el ${formatearFecha(cuota.fechaVencimiento)}.</p>`,
-    });
-    enviados++;
+    try {
+      await enviarEmail({
+        to: socio.email,
+        subject: "Tu cuota está por vencer",
+        html: `<p>Hola ${socio.nombres},</p><p>Tu cuota #${cuota.numeroCuota} por ${formatearLempiras(cuota.cuota)} vence el ${formatearFecha(cuota.fechaVencimiento)}.</p>`,
+      });
+      enviados++;
+    } catch (error) {
+      // Un correo que falla no debe dejar sin aviso a los demás socios.
+      fallidos++;
+      console.error(`No se pudo avisar la cuota ${cuota.id}:`, error);
+    }
   }
 
-  return { procesadas: cuotas.length, enviados };
+  return { procesadas: cuotas.length, enviados, fallidos };
 }

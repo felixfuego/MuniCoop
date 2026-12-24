@@ -23,17 +23,21 @@ enum Rol {
 }
 
 model Usuario {
-  id                 String   @id @default(cuid())
-  nombre             String
-  apellido           String
-  email              String   @unique
-  passwordHash       String
-  rol                Rol
+  id                  String   @id @default(cuid())
+  nombre              String
+  apellido            String
+  email               String   @unique
+  passwordHash        String
+  rol                 Rol
   /// Nivel de aprobación de préstamos más alto que puede otorgar este usuario (null = no aprueba préstamos)
-  nivelAprobacionMax Int?
-  activo             Boolean  @default(true)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  nivelAprobacionMax  Int?
+  activo              Boolean  @default(true)
+  /// true = al entrar solo puede ir a la pantalla de cambiar contraseña
+  debeCambiarPassword Boolean  @default(false)
+  /// Sube al cambiar o restablecer la contraseña, o al desactivar: cierra las sesiones abiertas
+  sesionVersion       Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   socioesRegistrados         Socio[]                @relation("SocioRegistradoPor")
   documentosSubidos          Documento[]
@@ -49,6 +53,15 @@ model Usuario {
   auditLogs                  AuditLog[]
 
   @@map("usuarios")
+}
+
+/// Intentos de acceso recientes por cuenta ("staff:correo" o "socio:correo").
+model IntentoAcceso {
+  clave    String   @id
+  intentos Int
+  desde    DateTime @default(now())
+
+  @@map("intentos_acceso")
 }
 
 // ---------------------------------------------------------------------------
@@ -75,6 +88,8 @@ model Socio {
   emailPortal         String?     @unique
   passwordHash        String?
   debeCambiarPassword Boolean     @default(false)
+  /// Sube al cambiar o restablecer la contraseña: cierra las sesiones abiertas
+  sesionVersion       Int         @default(0)
   estado              EstadoSocio @default(ACTIVO)
   fechaIngreso        DateTime    @default(now())
   registradoPorId     String?
@@ -186,6 +201,10 @@ model MovimientoAhorro {
   registradoPor   Usuario?       @relation(fields: [registradoPorId], references: [id])
   createdAt       DateTime       @default(now())
 
+  /// Mes pagado ("AAAA-MM"), solo en movimientos INTERES: impide pagar dos veces el mismo mes
+  periodoInteres String?
+
+  @@unique([cuentaAhorroId, periodoInteres])
   @@map("movimientos_ahorro")
 }
 
@@ -217,6 +236,10 @@ model MovimientoAportacion {
   registradoPor      Usuario?         @relation(fields: [registradoPorId], references: [id])
   createdAt          DateTime         @default(now())
 
+  /// Mes pagado ("AAAA-MM"), solo en movimientos INTERES: impide pagar dos veces el mismo mes
+  periodoInteres String?
+
+  @@unique([cuentaAportacionId, periodoInteres])
   @@map("movimientos_aportacion")
 }
 
@@ -263,10 +286,12 @@ model Prestamo {
   desembolsadoPorId String?
   desembolsadoPor   Usuario? @relation("PrestamoDesembolsadoPor", fields: [desembolsadoPorId], references: [id])
 
-  /// Préstamo que este registro refinanció (null si no es producto de un refinanciamiento)
-  prestamoOrigenId     String?   @unique
-  prestamoOrigen       Prestamo? @relation("Refinanciamiento", fields: [prestamoOrigenId], references: [id])
-  prestamoRefinanciado Prestamo? @relation("Refinanciamiento")
+  /// Préstamo que este registro refinancia (null si no es un refinanciamiento). No es único:
+  /// una solicitud rechazada o cancelada no debe impedir que se presente otra.
+  prestamoOrigenId       String?
+  prestamoOrigen         Prestamo?  @relation("Refinanciamiento", fields: [prestamoOrigenId], references: [id])
+  refinanciamientos      Prestamo[] @relation("Refinanciamiento")
+  motivoRefinanciamiento String?
 
   fechaSolicitud  DateTime  @default(now())
   fechaAprobado   DateTime?
@@ -296,6 +321,7 @@ model Prestamo {
   refinanciamientoOrigen Refinanciamiento?    @relation("RefinanciamientoOrigen")
   refinanciamientoNuevo  Refinanciamiento?    @relation("RefinanciamientoNuevo")
 
+  @@index([prestamoOrigenId])
   @@map("prestamos")
 }
 
@@ -337,6 +363,8 @@ enum EstadoCuota {
   PENDIENTE
   PAGADA
   VENCIDA
+  /// Quedó sin efecto porque su saldo pasó a un préstamo nuevo
+  REFINANCIADA
 }
 
 model CuotaAmortizacion {

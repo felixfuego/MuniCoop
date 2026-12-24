@@ -1,3 +1,4 @@
+import { requireStaff } from "@/lib/auth/session";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { MovimientoForm } from "@/components/forms/movimiento-form";
@@ -11,6 +12,7 @@ export default async function CuentaAhorroPage({
 }: {
   params: Promise<{ cuentaId: string }>;
 }) {
+  await requireStaff();
   const { cuentaId } = await params;
   const cuenta = await obtenerCuentaAhorroConMovimientos(cuentaId);
 

@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
-import { refinanciarPrestamo } from "@/server/services/refinanciamiento.service";
+import { solicitarRefinanciamiento } from "@/server/services/refinanciamiento.service";
 
 export type RefinanciamientoFormState = { error?: string } | undefined;
 
@@ -22,7 +22,7 @@ export async function refinanciarPrestamoAction(
   _prevState: RefinanciamientoFormState,
   formData: FormData,
 ): Promise<RefinanciamientoFormState> {
-  const usuario = await requireStaff(["ADMIN", "APROBADOR", "GERENCIA"]);
+  const usuario = await requireStaff(["ADMIN", "ANALISTA_CREDITO", "APROBADOR", "GERENCIA"]);
 
   const parsed = refinanciamientoSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
@@ -31,14 +31,20 @@ export async function refinanciarPrestamoAction(
 
   let nuevoId: string;
   try {
-    const nuevo = await refinanciarPrestamo(parsed.data, usuario.id);
+    const nuevo = await solicitarRefinanciamiento(parsed.data, usuario.id);
     nuevoId = nuevo.id;
   } catch (error) {
     if (error instanceof Error && error.message === "SIN_SALDO_PENDIENTE") {
       return { error: "El préstamo no tiene saldo pendiente para refinanciar." };
     }
-    if (error instanceof Error && error.message === "ESTADO_INVALIDO") {
+    if (error instanceof Error && error.message === "ORIGEN_NO_ACTIVO") {
       return { error: "Solo se pueden refinanciar préstamos activos o en mora." };
+    }
+    if (error instanceof Error && error.message === "REFINANCIAMIENTO_EN_TRAMITE") {
+      return { error: "Ya hay un refinanciamiento en trámite para este préstamo." };
+    }
+    if (error instanceof Error && error.message === "SIN_NIVELES_CONFIGURADOS") {
+      return { error: "No hay niveles de aprobación configurados." };
     }
     throw error;
   }

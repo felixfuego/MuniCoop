@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { montoSchema } from "@/lib/validaciones/monto";
 import { requireStaff } from "@/lib/auth/session";
 import { registrarMovimientoAhorro } from "@/server/services/cuentaAhorro.service";
 import { registrarMovimientoAportacion } from "@/server/services/cuentaAportacion.service";
@@ -12,7 +13,7 @@ const movimientoSchema = z.object({
   cuentaId: z.string().min(1),
   socioId: z.string().min(1),
   tipo: z.enum(["DEPOSITO", "RETIRO"]),
-  monto: z.coerce.number().positive("El monto debe ser mayor a 0"),
+  monto: montoSchema,
   descripcion: z.string().optional(),
 });
 
@@ -39,6 +40,9 @@ export async function registrarMovimientoAhorroAction(
   } catch (error) {
     if (error instanceof Error && error.message === "SALDO_INSUFICIENTE") {
       return { error: "Saldo insuficiente para el retiro." };
+    }
+    if (error instanceof Error && error.message === "CUENTA_INACTIVA") {
+      return { error: "La cuenta no está activa." };
     }
     throw error;
   }
@@ -71,6 +75,9 @@ export async function registrarMovimientoAportacionAction(
   } catch (error) {
     if (error instanceof Error && error.message === "SALDO_INSUFICIENTE") {
       return { error: "Saldo insuficiente para el retiro." };
+    }
+    if (error instanceof Error && error.message === "CUENTA_INACTIVA") {
+      return { error: "La cuenta no está activa." };
     }
     throw error;
   }

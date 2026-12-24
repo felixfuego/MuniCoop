@@ -1,10 +1,19 @@
-import { Decimal } from "decimal.js";
 import { db } from "@/lib/db";
 import { Prisma, type MetodoPago } from "@/generated/prisma/client";
-import { generarTablaAmortizacion, aplicarAbonoCapitalExtraordinario } from "@/lib/amortizacion/engine";
-import type { CuotaCalculada } from "@/lib/amortizacion/types";
+import {
+  aplicarAbonoCapitalExtraordinario,
+  calcularMaximoAbono,
+  generarTablaAmortizacion,
+} from "@/lib/amortizacion/engine";
+import { motivoNoPuedeDecidir, motivoNoPuedeDesembolsar } from "@/lib/prestamos/aprobacion";
 import { puedeTransicionar } from "@/lib/prestamos/estados";
 import { registrarAuditoria } from "@/server/services/audit.service";
+import { aCuotaCalculada, bloquearPrestamo, CUOTA_SIN_PAGAR } from "@/server/services/cuotas";
+import {
+  obtenerNivelesRequeridos,
+  obtenerNivelesVigentes,
+} from "@/server/services/nivelesAprobacion.service";
+import { trasladarSaldo } from "@/server/services/refinanciamiento.service";
 import { notificarDecisionPrestamo, notificarDesembolsoPrestamo } from "@/server/services/notificaciones.service";
 
 /** Las notificaciones son de mejor esfuerzo: si el envío falla, no debe afectar la operación ya confirmada en la base de datos. */
@@ -12,6 +21,12 @@ function notificarSinBloquear(notificar: () => Promise<void>) {
   notificar().catch((error: unknown) => {
     console.error("No se pudo enviar la notificación del préstamo:", error);
   });
+}
+
+export class AbonoExcedeSaldoError extends Error {
+  constructor(readonly maximo: string) {
+    super("ABONO_EXCEDE_SALDO");
+  }
 }
 
 export interface CrearSolicitudPrestamoInput {
@@ -25,30 +40,6 @@ export interface CrearSolicitudPrestamoInput {
   comisionDesembolso: number;
 }
 
-async function obtenerNivelesRequeridos(monto: Prisma.Decimal) {
-  const ahora = new Date();
-  const configs = await db.configuracionNivelesAprobacion.findMany({
-    where: {
-      vigenteDesde: { lte: ahora },
-      OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: ahora } }],
-    },
-    orderBy: { nivel: "asc" },
-  });
-
-  if (configs.length === 0) {
-    throw new Error("No hay niveles de aprobación configurados.");
-  }
-
-  const nivelDestino =
-    configs.find(
-      (c) =>
-        monto.greaterThanOrEqualTo(c.montoMinimo) &&
-        (c.montoMaximo === null || monto.lessThanOrEqualTo(c.montoMaximo)),
-    ) ?? configs[configs.length - 1];
-
-  return configs.filter((c) => c.nivel <= nivelDestino.nivel);
-}
-
 export async function crearSolicitudPrestamo(
   input: CrearSolicitudPrestamoInput,
   solicitadoPorId: string,
@@ -59,6 +50,10 @@ export async function crearSolicitudPrestamo(
 
   const gastosAdministrativos = montoSolicitado.times(porcentajeGastos).toDecimalPlaces(2);
   const montoADepositar = montoSolicitado.minus(gastosAdministrativos).minus(comisionDesembolso);
+
+  if (montoADepositar.lessThanOrEqualTo(0)) {
+    throw new Error("DEDUCCIONES_EXCEDEN_MONTO");
+  }
 
   const niveles = await obtenerNivelesRequeridos(montoSolicitado);
   const nivelAprobacionRequerido = niveles.at(-1)!.nivel;
@@ -108,7 +103,7 @@ export async function obtenerPrestamoPorId(prestamoId: string) {
       cuotas: { orderBy: { numeroCuota: "asc" } },
       abonosCapital: { orderBy: { createdAt: "desc" } },
       prestamoOrigen: { select: { id: true } },
-      prestamoRefinanciado: { select: { id: true } },
+      refinanciamientos: { select: { id: true, estado: true }, orderBy: { createdAt: "desc" } },
     },
   });
 }
@@ -116,33 +111,46 @@ export async function obtenerPrestamoPorId(prestamoId: string) {
 /** Préstamos en EN_APROBACION cuyo nivel actual puede decidir este usuario. */
 export async function listarPendientesDeAprobacionPara(usuarioId: string) {
   const usuario = await db.usuario.findUnique({ where: { id: usuarioId } });
-  if (!usuario?.nivelAprobacionMax) return [];
+  if (!usuario) return [];
 
-  const ahora = new Date();
-  const configs = await db.configuracionNivelesAprobacion.findMany({
-    where: {
-      vigenteDesde: { lte: ahora },
-      OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: ahora } }],
-      nivel: { lte: usuario.nivelAprobacionMax },
-      rolRequerido: usuario.rol === "ADMIN" ? undefined : usuario.rol,
-    },
-  });
-  const nivelesPermitidos = configs.map((c) => c.nivel);
-  if (nivelesPermitidos.length === 0) return [];
+  const [niveles, prestamos] = await Promise.all([
+    obtenerNivelesVigentes(),
+    db.prestamo.findMany({
+      where: { estado: "EN_APROBACION" },
+      include: {
+        socio: { select: { id: true, nombres: true, apellidos: true, numeroSocio: true } },
+        aprobaciones: { select: { usuarioId: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
 
-  return db.prestamo.findMany({
-    where: { estado: "EN_APROBACION", nivelAprobacionActual: { in: nivelesPermitidos } },
-    include: {
-      socio: { select: { id: true, nombres: true, apellidos: true, numeroSocio: true } },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+  return prestamos.filter(
+    (prestamo) =>
+      motivoNoPuedeDecidir({
+        usuario,
+        prestamo,
+        rolRequerido: niveles.find((n) => n.nivel === prestamo.nivelAprobacionActual)?.rolRequerido,
+      }) === null,
+  );
 }
 
-export async function obtenerConfiguracionNivel(nivel: number) {
-  return db.configuracionNivelesAprobacion.findFirst({
-    where: { nivel },
-    orderBy: { vigenteDesde: "desc" },
+/** Qué le impide a este usuario dar el siguiente paso del préstamo (null = puede darlo). */
+export async function obtenerImpedimento(
+  usuarioId: string,
+  prestamo: NonNullable<Awaited<ReturnType<typeof obtenerPrestamoPorId>>>,
+) {
+  if (prestamo.estado === "APROBADO") return motivoNoPuedeDesembolsar(usuarioId, prestamo);
+  if (prestamo.estado !== "EN_APROBACION") return null;
+
+  const [usuario, niveles] = await Promise.all([
+    db.usuario.findUniqueOrThrow({ where: { id: usuarioId } }),
+    obtenerNivelesVigentes(),
+  ]);
+  return motivoNoPuedeDecidir({
+    usuario,
+    prestamo,
+    rolRequerido: niveles.find((n) => n.nivel === prestamo.nivelAprobacionActual)?.rolRequerido,
   });
 }
 
@@ -153,7 +161,11 @@ export async function registrarAprobacion(args: {
   comentario?: string;
 }) {
   const resultado = await db.$transaction(async (tx) => {
-    const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
+    await bloquearPrestamo(tx, args.prestamoId);
+    const prestamo = await tx.prestamo.findUniqueOrThrow({
+      where: { id: args.prestamoId },
+      include: { aprobaciones: { select: { usuarioId: true } } },
+    });
 
     if (prestamo.estado !== "EN_APROBACION") {
       throw new Error("ESTADO_INVALIDO");
@@ -161,18 +173,13 @@ export async function registrarAprobacion(args: {
 
     const usuario = await tx.usuario.findUniqueOrThrow({ where: { id: args.usuarioId } });
     const nivel = prestamo.nivelAprobacionActual;
-    const configNivel = await tx.configuracionNivelesAprobacion.findFirst({
-      where: { nivel },
-      orderBy: { vigenteDesde: "desc" },
+    const niveles = await obtenerNivelesVigentes(tx);
+    const impedimento = motivoNoPuedeDecidir({
+      usuario,
+      prestamo,
+      rolRequerido: niveles.find((n) => n.nivel === nivel)?.rolRequerido,
     });
-
-    const autorizado =
-      usuario.rol === "ADMIN" ||
-      (configNivel?.rolRequerido === usuario.rol && (usuario.nivelAprobacionMax ?? 0) >= nivel);
-
-    if (!autorizado) {
-      throw new Error("SIN_AUTORIZACION");
-    }
+    if (impedimento) throw new Error(impedimento);
 
     await tx.aprobacionPrestamo.create({
       data: {
@@ -200,9 +207,11 @@ export async function registrarAprobacion(args: {
       });
     }
 
-    const esUltimoNivel = nivel >= prestamo.nivelAprobacionRequerido;
+    const siguiente = niveles.find(
+      (n) => n.nivel > nivel && n.nivel <= prestamo.nivelAprobacionRequerido,
+    );
 
-    if (esUltimoNivel) {
+    if (!siguiente) {
       if (!puedeTransicionar(prestamo.estado, "APROBADO")) throw new Error("TRANSICION_INVALIDA");
       return tx.prestamo.update({
         where: { id: prestamo.id },
@@ -216,7 +225,7 @@ export async function registrarAprobacion(args: {
 
     return tx.prestamo.update({
       where: { id: prestamo.id },
-      data: { nivelAprobacionActual: nivel + 1 },
+      data: { nivelAprobacionActual: siguiente.nivel },
     });
   });
 
@@ -227,7 +236,11 @@ export async function registrarAprobacion(args: {
 
 export async function desembolsarPrestamo(args: { prestamoId: string; desembolsadoPorId: string }) {
   const resultado = await db.$transaction(async (tx) => {
-    const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
+    await bloquearPrestamo(tx, args.prestamoId);
+    const prestamo = await tx.prestamo.findUniqueOrThrow({
+      where: { id: args.prestamoId },
+      include: { aprobaciones: { select: { usuarioId: true } } },
+    });
 
     if (prestamo.estado !== "APROBADO") {
       throw new Error("ESTADO_INVALIDO");
@@ -235,10 +248,15 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
     if (!puedeTransicionar(prestamo.estado, "ACTIVO")) {
       throw new Error("TRANSICION_INVALIDA");
     }
+    const impedimento = motivoNoPuedeDesembolsar(args.desembolsadoPorId, prestamo);
+    if (impedimento) throw new Error(impedimento);
+
+    const esRefinanciamiento = prestamo.prestamoOrigenId !== null;
+    const monto = esRefinanciamiento ? await trasladarSaldo(tx, prestamo) : prestamo.montoSolicitado;
 
     const fechaDesembolso = new Date();
     const tabla = generarTablaAmortizacion({
-      monto: prestamo.montoSolicitado,
+      monto,
       tasaMensual: prestamo.tasaInteresMensual,
       meses: prestamo.mesesAPagar,
       fechaInicio: fechaDesembolso,
@@ -258,15 +276,20 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
 
     await registrarAuditoria(tx, {
       usuarioId: args.desembolsadoPorId,
-      accion: "DESEMBOLSAR_PRESTAMO",
+      accion: esRefinanciamiento ? "APLICAR_REFINANCIAMIENTO" : "DESEMBOLSAR_PRESTAMO",
       entidad: "Prestamo",
       entidadId: prestamo.id,
+      detalle: { monto: monto.toString() },
     });
 
     return tx.prestamo.update({
       where: { id: prestamo.id },
       data: {
         estado: "ACTIVO",
+        montoSolicitado: monto,
+        gastosAdministrativos: monto
+          .times(prestamo.porcentajeGastosAdministrativos)
+          .toDecimalPlaces(2),
         fechaDesembolso,
         desembolsadoPorId: args.desembolsadoPorId,
       },
@@ -278,6 +301,29 @@ export async function desembolsarPrestamo(args: { prestamoId: string; desembolsa
   return resultado;
 }
 
+/** Retira una solicitud que todavía no se ha desembolsado. */
+export async function cancelarPrestamo(args: {
+  prestamoId: string;
+  usuarioId: string;
+  motivo: string;
+}) {
+  return db.$transaction(async (tx) => {
+    await bloquearPrestamo(tx, args.prestamoId);
+    const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
+    if (!puedeTransicionar(prestamo.estado, "CANCELADO")) throw new Error("NO_CANCELABLE");
+
+    await registrarAuditoria(tx, {
+      usuarioId: args.usuarioId,
+      accion: "CANCELAR_PRESTAMO",
+      entidad: "Prestamo",
+      entidadId: prestamo.id,
+      detalle: { estadoAnterior: prestamo.estado, motivo: args.motivo },
+    });
+
+    return tx.prestamo.update({ where: { id: prestamo.id }, data: { estado: "CANCELADO" } });
+  });
+}
+
 export async function registrarAbonoCapitalExtraordinario(args: {
   prestamoId: string;
   monto: number;
@@ -286,59 +332,61 @@ export async function registrarAbonoCapitalExtraordinario(args: {
   registradoPorId: string;
 }) {
   return db.$transaction(async (tx) => {
+    await bloquearPrestamo(tx, args.prestamoId);
     const prestamo = await tx.prestamo.findUniqueOrThrow({ where: { id: args.prestamoId } });
 
     if (prestamo.estado !== "ACTIVO" && prestamo.estado !== "EN_MORA") {
       throw new Error("ESTADO_INVALIDO");
     }
 
-    const cuotasPendientesDb = await tx.cuotaAmortizacion.findMany({
-      where: { prestamoId: prestamo.id, estado: "PENDIENTE" },
+    const ahora = new Date();
+    const cuotasDb = await tx.cuotaAmortizacion.findMany({
+      where: { prestamoId: prestamo.id, estado: { in: CUOTA_SIN_PAGAR } },
       orderBy: { numeroCuota: "asc" },
     });
+    const cuotasAntes = cuotasDb.map(aCuotaCalculada);
 
-    if (cuotasPendientesDb.length === 0) {
-      throw new Error("SIN_CUOTAS_PENDIENTES");
+    const maximo = calcularMaximoAbono(cuotasAntes, ahora);
+    if (maximo.lessThanOrEqualTo(0)) {
+      throw new Error("SIN_CUOTAS_POR_VENCER");
     }
-
-    const cuotasPendientes: CuotaCalculada[] = cuotasPendientesDb.map((c) => ({
-      numero: c.numeroCuota,
-      fechaVencimiento: c.fechaVencimiento,
-      abonoCapital: new Decimal(c.abonoCapital.toString()),
-      abonoInteres: new Decimal(c.abonoInteres.toString()),
-      cuota: new Decimal(c.cuota.toString()),
-      saldoPendiente: new Decimal(c.saldoPendiente.toString()),
-    }));
-
     const montoAbono = new Prisma.Decimal(args.monto);
-    const saldoAntes = cuotasPendientes.reduce((acc, c) => acc.plus(c.cuota.toString()), new Prisma.Decimal(0));
-
-    if (montoAbono.greaterThan(saldoAntes.toString())) {
-      throw new Error("ABONO_EXCEDE_SALDO");
+    if (montoAbono.greaterThan(maximo.toString())) {
+      throw new AbonoExcedeSaldoError(maximo.toFixed(2));
     }
 
-    const nuevasCuotas = aplicarAbonoCapitalExtraordinario({
-      cuotasPendientes,
+    const cuotasDespues = aplicarAbonoCapitalExtraordinario({
+      cuotasPendientes: cuotasAntes,
       montoAbono: montoAbono.toString(),
+      fecha: ahora,
     });
 
+    const numerosQueQuedan = cuotasDespues.map((c) => c.numero);
     await tx.cuotaAmortizacion.deleteMany({
-      where: { prestamoId: prestamo.id, estado: "PENDIENTE" },
+      where: {
+        prestamoId: prestamo.id,
+        estado: { in: CUOTA_SIN_PAGAR },
+        numeroCuota: { notIn: numerosQueQuedan },
+      },
     });
-
-    if (nuevasCuotas.length > 0) {
-      await tx.cuotaAmortizacion.createMany({
-        data: nuevasCuotas.map((c) => ({
-          prestamoId: prestamo.id,
-          numeroCuota: c.numero,
-          fechaVencimiento: c.fechaVencimiento,
+    for (const c of cuotasDespues) {
+      await tx.cuotaAmortizacion.update({
+        where: { prestamoId_numeroCuota: { prestamoId: prestamo.id, numeroCuota: c.numero } },
+        data: {
           abonoCapital: c.abonoCapital.toFixed(2),
           abonoInteres: c.abonoInteres.toFixed(2),
           cuota: c.cuota.toFixed(2),
           saldoPendiente: c.saldoPendiente.toFixed(2),
-        })),
+        },
       });
     }
+
+    const total = (cuotas: typeof cuotasAntes) =>
+      cuotas.reduce((acc, c) => acc.plus(c.cuota.toString()), new Prisma.Decimal(0));
+    const saldoAntes = total(cuotasAntes);
+    const saldoDespues = total(cuotasDespues);
+    const mesesReducidos = cuotasAntes.length - cuotasDespues.length;
+    const interesNoCobrado = saldoAntes.minus(saldoDespues).minus(montoAbono);
 
     const pago = await tx.pago.create({
       data: {
@@ -351,11 +399,6 @@ export async function registrarAbonoCapitalExtraordinario(args: {
       },
     });
 
-    const saldoDespues = nuevasCuotas.reduce(
-      (acc, c) => acc.plus(c.cuota.toString()),
-      new Prisma.Decimal(0),
-    );
-
     await tx.abonoCapital.create({
       data: {
         prestamoId: prestamo.id,
@@ -363,12 +406,13 @@ export async function registrarAbonoCapitalExtraordinario(args: {
         monto: montoAbono,
         saldoAntes,
         saldoDespues,
-        mesesReducidos: cuotasPendientes.length - nuevasCuotas.length,
+        mesesReducidos,
         registradoPorId: args.registradoPorId,
       },
     });
 
-    if (nuevasCuotas.length === 0) {
+    const liquidado = cuotasDespues.length === 0;
+    if (liquidado) {
       await tx.prestamo.update({ where: { id: prestamo.id }, data: { estado: "PAGADO" } });
     }
 
@@ -377,9 +421,13 @@ export async function registrarAbonoCapitalExtraordinario(args: {
       accion: "ABONO_CAPITAL_EXTRAORDINARIO",
       entidad: "Prestamo",
       entidadId: prestamo.id,
-      detalle: { monto: montoAbono.toString(), mesesReducidos: cuotasPendientes.length - nuevasCuotas.length },
+      detalle: {
+        monto: montoAbono.toString(),
+        mesesReducidos,
+        interesNoCobrado: interesNoCobrado.toString(),
+      },
     });
 
-    return pago;
+    return { pago, mesesReducidos, interesNoCobrado, liquidado };
   });
 }

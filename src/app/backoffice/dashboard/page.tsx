@@ -1,3 +1,4 @@
+import { requireStaff } from "@/lib/auth/session";
 import Link from "next/link";
 import {
   Banknote,
@@ -46,6 +47,7 @@ function TarjetaKpi({
 }
 
 export default async function DashboardPage() {
+  await requireStaff();
   const resumen = await obtenerResumenDashboard();
 
   const tarjetas = [
@@ -57,7 +59,7 @@ export default async function DashboardPage() {
       tono: "primary" as const,
     },
     {
-      titulo: "Cartera activa",
+      titulo: "Cartera activa (capital por cobrar)",
       valor: formatearLempiras(resumen.carteraActiva),
       icon: TrendingUp,
       tono: "success" as const,
